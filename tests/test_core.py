@@ -107,7 +107,7 @@ def test_version_comparison(tf):
     pv = tf.parse_version
     assert pv("v2.10.0") > pv("2.9.9")
     assert pv("2.1") == pv("2.1.0")
-    assert pv("3") > pv(tf.VERSION)
+    assert pv("99") > pv(tf.VERSION) > pv("2.9.9")
 
 
 def test_settings_survive_old_or_partial_files(tf, home):

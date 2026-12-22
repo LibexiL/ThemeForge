@@ -151,6 +151,16 @@ Neither needs Python. The installed version updates itself: when a new release i
 
 **Restore my original files** puts back your accent color and light/dark mode as well as any file ThemeForge changed.
 
+### Window effects, Alt+Tab and the dock
+
+These are Windows-only, and live in the **Effects** tab.
+
+- **Window effects** bring KDE Plasma's animations to Windows: minimized windows pour into the taskbar like a magic lamp (or shrink, glide or fade), come back out of it when restored, and new windows pop in. Pick the effects and speed, and watch a preview, in the Effects tab.
+- **Alt+Tab** opens a themed switcher with live previews of each window. Hold Alt, press Tab to move along (Shift+Tab to go back), and let go to switch. Arrows and the mouse work too; Esc cancels and Delete closes a window. A quick tap still switches straight to your last window.
+- **The dock** is a panel type (Panels → Add → Dock) that works as an animated taskbar: pinned and open apps, icons that pop in and shrink away as apps open and close, magnify under the mouse and bounce while launching. It can auto-hide and can hide the Windows taskbar while it runs.
+
+Turn them all off from the Effects tab, or with **Restore my original files**.
+
 ### What works differently
 
 - **Panels and visualizers** work as on Linux. They stay visible when you press Win+D and are kept out of the taskbar and Alt+Tab.
@@ -183,6 +193,7 @@ themeforge --list-profiles
 themeforge --update            update to the latest release
 themeforge --restore           put back every file ThemeForge changed
 themeforge --fix-windows       keep ThemeForge's desktop windows out of the taskbar
+themeforge --fx                run the window effects and Alt+Tab switcher (Windows; normally started for you)
 themeforge --start-widgets     start everything marked "start at login"
 themeforge --version
 themeforge --selftest          check that everything works and print a report (handy for bug reports)

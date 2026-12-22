@@ -1,5 +1,5 @@
 Name:           themeforge
-Version:        2.9.0
+Version:        3.0.0
 Release:        1%{?dist}
 Summary:        One palette for kitty, cava, KDE Plasma, widgets, panels and visualizers
 
@@ -51,6 +51,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/themeforge.desktop
 %{_datadir}/applications/themeforge.desktop
 
 %changelog
+* Tue Dec 22 2026 LibexiL <LibexiL@users.noreply.github.com> - 3.0.0-1
+- Faster visualizer glow; visualizers pause when silent or covered
+
 * Tue Nov 10 2026 LibexiL <LibexiL@users.noreply.github.com> - 2.9.0-1
 - Choose an audio device per visualizer
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.0.0] - 2026-12-22
+
+### Added (Windows)
+- **Window effects**, like KDE Plasma on Nobara (new **Effects** tab, off until you turn it on):
+  - **Minimizing:** Magic lamp (the window pours into its taskbar or dock icon), Shrink into the taskbar, Glide down or Fade.
+  - **Restoring** plays the same effect backwards, out of the icon.
+  - **Opening:** new windows Pop in, Glide up or Fade in.
+  - The effects use live pictures of the windows, so videos and games keep moving while they animate. Windows' own minimize animation is turned off while ThemeForge's is on, and turned back on when you switch it off.
+  - A speed slider, and a preview that plays the chosen effect.
+  - If ThemeForge is ever closed in the middle of an effect, the window is put back the next time it starts.
+- **Alt+Tab switcher** in your theme's colors:
+  - Live previews of every window (or a compact icons-only row), with the selection gliding between them and the screen dimmed behind.
+  - Hold Alt and press Tab (Shift+Tab goes back), or use the arrow keys or the mouse. Enter switches, Esc cancels and Delete closes the selected window.
+  - A quick Alt+Tab tap switches straight to the last window without showing the switcher.
+  - Win+Tab and Ctrl+Alt+Tab still open Windows' own views.
+- **Dock**: a new panel type that works as an animated taskbar.
+  - Shows pinned apps and everything that's open, grouped by app.
+  - Icons pop in when an app opens and shrink away when it closes, grow under the mouse, bounce while an app is launching and glow when one needs your attention. A pill under the icon follows the active window.
+  - Click to switch to an app (or minimize it if it's already in front); click again to go through its windows. Middle-click opens a new copy. Right-click to pin, unpin or close.
+  - Can hide until the mouse reaches it or when a window touches it, and can hide the Windows taskbar while it's running (the taskbar comes back when the dock stops, even after a crash).
+  - Minimized windows pour into their dock icon.
+
+### Faster
+- **Visualizer glow** is drawn at a fifth of the size and blurred up, instead of drawing every shape three extra times. Glowing visualizers take about half the time per frame (blocks 12.8 → 6.0 ms, mirror wave 15.1 → 6.8 ms).
+- **Silent visualizers stop redrawing**: once the screen is blank they don't repaint until sound comes back.
+- **Panels and visualizers pause while a full-screen window covers them**, so they cost nothing while you're gaming or watching a video.
+- **GPU usage on Windows** is read directly from Windows' performance counters, instead of starting a helper program every couple of seconds. NVIDIA GPU temperature readings are cached too.
+
 ## [2.9.0] - 2026-11-10
 
 ### Added
