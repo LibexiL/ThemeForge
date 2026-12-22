@@ -3524,31 +3524,99 @@ def parse_typeperf(out):
     return None
 
 
+GPU_COUNTER = r"\GPU Engine(*engtype_3D)\Utilization Percentage"
+
+
+class PdhCounter:
+    """A Windows performance counter read in-process through PDH (pdh.dll). Wildcard counters return the sum of
+    their instances. Far cheaper than running typeperf, which starts a process and sets up PDH every time."""
+
+    def __init__(self, path):
+        import ctypes
+        from ctypes import wintypes as wt
+
+        class VALUE(ctypes.Structure):                      # PDH_FMT_COUNTERVALUE
+            _fields_ = [("CStatus", wt.DWORD), ("doubleValue", ctypes.c_double)]
+
+        class ITEM(ctypes.Structure):                       # PDH_FMT_COUNTERVALUE_ITEM_W
+            _fields_ = [("szName", ctypes.c_wchar_p), ("FmtValue", VALUE)]
+        self.ct, self.ITEM = ctypes, ITEM
+        pdh = self.pdh = ctypes.WinDLL("pdh")
+        self.query, self.counter = wt.HANDLE(), wt.HANDLE()
+        for fn, args in ((pdh.PdhOpenQueryW, (None, None, ctypes.byref(self.query))),
+                         (pdh.PdhAddEnglishCounterW, (self.query, path, None, ctypes.byref(self.counter)))):
+            err = fn(*args)
+            if err:
+                raise OSError(f"PDH error 0x{err & 0xFFFFFFFF:08X}")
+        pdh.PdhCollectQueryData(self.query)                 # rates need a first sample to compare against
+
+    def read(self):
+        ct = self.ct
+        if self.pdh.PdhCollectQueryData(self.query):
+            return None
+        size, count = ct.c_ulong(0), ct.c_ulong(0)
+        fmt = 0x00000200 | 0x00008000                       # PDH_FMT_DOUBLE | PDH_FMT_NOCAP100
+        self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ct.byref(size), ct.byref(count), None)
+        if not size.value:
+            return 0.0
+        buf = ct.create_string_buffer(size.value)
+        if self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ct.byref(size), ct.byref(count), buf):
+            return None
+        items = ct.cast(buf, ct.POINTER(self.ITEM * count.value)).contents
+        return sum(it.FmtValue.doubleValue for it in items if it.FmtValue.CStatus in (0, 1))
+
+    def close(self):
+        self.pdh.PdhCloseQuery(self.query)
+
+
+_pdh_gpu = []
+
+
 def _win_gpu_usage():
-    """GPU 3D usage from Windows performance counters (works for AMD, Intel and NVIDIA); cached ~4 s."""
-    if time.monotonic() - _win_gpu_cache[0] < 4:
+    """GPU 3D usage from Windows performance counters (works for AMD, Intel and NVIDIA); cached ~2 s."""
+    if time.monotonic() - _win_gpu_cache[0] < 2:
         return _win_gpu_cache[1]
+    val = None
     try:
-        out = subprocess.run(["typeperf", r"\GPU Engine(*engtype_3D)\Utilization Percentage", "-sc", "1"],
-                             capture_output=True, text=True, timeout=10, **NOWINDOW).stdout
-        total = parse_typeperf(out)
+        if not _pdh_gpu:
+            _pdh_gpu.append(PdhCounter(GPU_COUNTER))
+        total = _pdh_gpu[0].read()
         val = None if total is None else int(min(100, round(total)))
     except Exception:
-        val = None
+        try:                                                # fall back to typeperf if PDH isn't usable
+            out = subprocess.run(["typeperf", GPU_COUNTER, "-sc", "1"], capture_output=True, text=True,
+                                 timeout=10, **NOWINDOW).stdout
+            total = parse_typeperf(out)
+            val = None if total is None else int(min(100, round(total)))
+        except Exception:
+            val = None
     _win_gpu_cache[:] = [time.monotonic(), val]
     return val
+
+
+_nv_cache = [0.0, (None, None)]
+_nv_found = []
+
+
+def _has_nvidia_smi():
+    if not _nv_found:
+        _nv_found.append(bool(shutil.which("nvidia-smi")))      # PATH lookups aren't free either
+    return _nv_found[0]
 
 
 def _gpu_reading():
     """(usage %, temp °C) - one nvidia-smi call on NVIDIA, sysfs (Linux) or performance counters (Windows)
     otherwise; None where unknown."""
-    if shutil.which("nvidia-smi"):
+    if _has_nvidia_smi():
+        if time.monotonic() - _nv_cache[0] < 2:             # it's a process launch: don't run it every frame
+            return _nv_cache[1]
         try:
             out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu",
                                   "--format=csv,noheader,nounits"], capture_output=True, text=True,
                                  timeout=3, **NOWINDOW).stdout.strip().splitlines()
             u, tmp = (x.strip() for x in out[0].split(","))
-            return int(float(u)), float(tmp)
+            _nv_cache[:] = [time.monotonic(), (int(float(u)), float(tmp))]
+            return _nv_cache[1]
         except Exception:
             pass
     if IS_WINDOWS:
@@ -4703,11 +4771,11 @@ def _draw_vis(qp, rect, vals, v, cols, grow=0.0, peaks=None, t=0.0, sim=None):
         d = max(2.0, bw)
         step = d * 1.3
         total = max(1, int(H // step))
+        rr = d / 2 + grow
         for i, val in enumerate(vals):
             cx = bar_x(i) + bw / 2
             for k in range(int(round(val * total))):
-                cy_ = T + H - k * step - d / 2
-                qp.drawEllipse(QPointF(cx, cy_), d / 2 + grow, d / 2 + grow)
+                qp.drawEllipse(QPointF(cx, T + H - k * step - d / 2), rr, rr)
         if caps:
             qp.setBrush(cap)
             for i, (pk, _) in enumerate(caps):
@@ -4740,10 +4808,12 @@ def _draw_vis(qp, rect, vals, v, cols, grow=0.0, peaks=None, t=0.0, sim=None):
         seg = max(3.0, min(bw * 0.55, H / 10))
         step = seg + max(1.5, seg * 0.45)
         total = max(1, int(H // step))
+        rad = min(bw, seg) / 2 if v["rounded"] else 1.0
         for i, val in enumerate(vals):
+            x = bar_x(i)
             for k in range(int(round(val * total))):
                 y = T + k * step if flip else T + H - k * step - seg
-                box(QRectF(bar_x(i), y, bw, seg), min(bw, seg) / 2 if v["rounded"] else 1.0)
+                box(QRectF(x, y, bw, seg), rad)
         if caps:
             qp.setBrush(cap)
             for i, (pk, _) in enumerate(caps):
@@ -4793,13 +4863,49 @@ def paint_visualizer(qp, rect, vals, v, p, peaks=None, t=0.0, sim=None):
     qp.save()
     qp.setRenderHint(QPainter.Antialiasing)
     if v.get("glow"):
+        # Draw once into an offscreen layer, then make the glow from shrunken copies of it: enlarging a small
+        # image smoothly blurs it, so the halo costs two cheap image draws instead of three extra full redraws.
+        # The halo is the visualizer drawn into a fifth-size image (filling it is nearly free) and stretched back
+        # up with smoothing, which blurs it - instead of three extra full-size redraws.
+        m = GLOW_DIV * 4                                   # transparent margin the blur can spread into
+        area = rect.adjusted(-m, -m, m, m)
+        sw, sh = max(1, int(area.width() / GLOW_DIV)), max(1, int(area.height() / GLOW_DIV))
+        small = _vis_layer(sw, sh)
+        lp = QPainter(small)
+        lp.setRenderHint(QPainter.Antialiasing)
+        lp.scale(sw / area.width(), sh / area.height())
+        lp.translate(-area.left(), -area.top())
+        _draw_vis(lp, rect, vals, v, cols, 3, None, t, sim)
+        lp.end()
         bass = bass_level(vals, v["stereo"])
-        for grow, strength in ((7, 0.10), (4, 0.16), (2, 0.22)):
-            qp.setOpacity(base_op * strength * (0.3 + 1.2 * bass))
-            _draw_vis(qp, rect, vals, v, cols, grow, None, t, sim)
+        qp.setRenderHint(QPainter.SmoothPixmapTransform)
+        wider = small.scaled(max(1, sw // 3), max(1, sh // 3), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        for img, strength in ((small, 0.5), (wider, 0.45)):
+            qp.setOpacity(clamp(base_op * strength * (0.3 + 1.2 * bass)))
+            qp.drawImage(area, img)
     qp.setOpacity(base_op)
     _draw_vis(qp, rect, vals, v, cols, 0, peaks, t, sim)
     qp.restore()
+
+
+GLOW_DIV = 5
+_VIS_LAYERS = {}
+
+
+def _vis_layer(w, h):
+    """A reusable transparent image (allocating a new one every frame is wasteful)."""
+    img = _VIS_LAYERS.get((w, h))
+    if img is None:
+        if len(_VIS_LAYERS) > 4:
+            _VIS_LAYERS.clear()
+        img = _VIS_LAYERS[(w, h)] = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    return img
+
+
+def covered_by(inner, outer):
+    """Is rect inner (left, top, right, bottom) entirely inside rect outer?"""
+    return outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3]
 
 
 def desktop_layer_state(raised, fg_is_desktop, desktop_above_us, fg_is_ours):
@@ -4831,7 +4937,23 @@ class _WinZOrder:
         u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                    ctypes.c_int, wintypes.UINT]
+        u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        u.IsIconic.argtypes = [wintypes.HWND]
+        u.IsWindowVisible.argtypes = [wintypes.HWND]
         self.u, self.wt = u, wintypes
+
+    def rect(self, hwnd):
+        r = self.wt.RECT()
+        if not self.u.GetWindowRect(hwnd, self.ct.byref(r)):
+            return None
+        return r.left, r.top, r.right, r.bottom
+
+    def covers(self, other, hwnd):
+        """Does window `other` completely hide window `hwnd`? (a maximized or full-screen app over a panel)"""
+        if not other or other == hwnd or not self.u.IsWindowVisible(other) or self.u.IsIconic(other):
+            return False
+        a, b = self.rect(other), self.rect(hwnd)
+        return bool(a and b) and covered_by(b, a)
 
     def class_name(self, hwnd):
         buf = self.ct.create_unicode_buffer(64)
@@ -4889,6 +5011,7 @@ class DesktopWindow(QWidget):
         self.setAttribute(Qt.WA_X11DoNotAcceptFocus)
         self.stamp = None
         self.settings = None
+        self.covered = False       # completely hidden behind a maximized/full-screen app: don't animate
         self.pal = None            # palette we're heading to
         self.pal_from = None       # palette we're blending from (None = not blending)
         self.pal_t0 = 0.0
@@ -4929,6 +5052,7 @@ class DesktopWindow(QWidget):
             if want != self.raised:
                 self.raised = want
                 z.place(hwnd, want)
+            self.set_covered(not self.raised and not fg_desktop and z.covers(fg, hwnd))
         except Exception as err:
             print(f"desktop layer: {err}", file=sys.stderr)
             self.layer_timer.stop()
@@ -4966,11 +5090,25 @@ class DesktopWindow(QWidget):
         return clamp((time.monotonic() - self.born) / 0.45)
 
     def kick(self):
-        if not self.anim.isActive():
+        if not self.anim.isActive() and not self.covered:
             self.last_frame = time.monotonic()
             self.anim.start()
 
+    def set_covered(self, covered):
+        """Pause drawing while a maximized or full-screen window hides this one completely (games, videos)."""
+        if covered == self.covered:
+            return
+        self.covered = covered
+        if covered:
+            self.anim.stop()
+        else:
+            self.kick()
+            self.update()
+
     def on_anim(self):
+        if self.covered:
+            self.anim.stop()
+            return
         now = time.monotonic()
         dt = min(0.1, now - self.last_frame)
         self.last_frame = now
@@ -5000,6 +5138,7 @@ class VisualizerWindow(DesktopWindow):
         self.peaks = []
         self.sim = ParticleSim()
         self.last_audio = time.monotonic()
+        self.painted_blank = False
         self.v = None
         self.feed = make_audio_feed(vid, self)
         self.feed.frame.connect(self.on_frame)
@@ -5027,7 +5166,23 @@ class VisualizerWindow(DesktopWindow):
         self.peaks = update_peaks(self.peaks, vals, dt)
         if self.v and self.v["style"] == "particles":
             self.sim.update(vals, dt, self.width(), self.height())
+        if self.covered:
+            return                     # hidden behind a full-screen app: nobody can see it
+        if self.blank_frame():
+            if self.painted_blank:
+                return                 # silence: the last frame painted is already this one
+            self.painted_blank = True
+        else:
+            self.painted_blank = False
         self.update()
+
+    def blank_frame(self):
+        """Nothing to draw and nothing moving on its own (spin, flowing colors, fading in)?"""
+        if not self.v or self.v.get("spin") or self.v.get("flow") or self.appear() < 1:
+            return False
+        if self.sim.parts or max(self.vals, default=0) > 0.002:
+            return False
+        return not self.peaks or max(p for p, _ in self.peaks) <= 0.002
 
     def paintEvent(self, e):
         if not self.v or not self.vals:
@@ -11189,6 +11344,513 @@ class MainWindow(QMainWindow):
         self.save_now()
         super().closeEvent(e)
 
+
+# ════════════════════════════════════════════════════════════════════
+#  Windows: windows, live thumbnails and input hooks (ctypes)
+#  Used by the dock, the window effects and the Alt+Tab switcher.
+# ════════════════════════════════════════════════════════════════════
+
+SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
+                 "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland", "XamlExplorerHostIslandWindow"}
+EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND = 0x0003, 0x0016, 0x0017
+EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE = 0x8001, 0x8002, 0x8003
+EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE = 0x800B, 0x800C
+EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED = 0x8017, 0x8018
+VK_TAB, VK_SHIFT, VK_CONTROL, VK_MENU, VK_ESCAPE, VK_RETURN = 0x09, 0x10, 0x11, 0x12, 0x1B, 0x0D
+VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_LWIN, VK_RWIN = 0x25, 0x26, 0x27, 0x28, 0x5B, 0x5C
+VK_LMENU, VK_RMENU, VK_MASK = 0xA4, 0xA5, 0xE8          # 0xE8 is unassigned: used to mask a lone Alt
+
+
+class Win32:
+    """ctypes bindings (user32, dwmapi, kernel32, gdi32, shell32), created on first use on Windows."""
+    _inst = None
+
+    @classmethod
+    def get(cls):
+        if cls._inst is None:
+            cls._inst = cls()
+        return cls._inst
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes as wt
+        self.ct, self.wt = ctypes, wt
+        u = self.u = ctypes.WinDLL("user32", use_last_error=True)
+        d = self.d = ctypes.WinDLL("dwmapi")
+        k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        g = self.g = ctypes.WinDLL("gdi32")
+        sh = self.sh = ctypes.WinDLL("shell32")
+        H, P = wt.HWND, ctypes.POINTER
+        LRESULT = ctypes.c_ssize_t
+        self.LRESULT = LRESULT
+
+        def sig(fn, res, *args):
+            fn.restype, fn.argtypes = res, list(args)
+            return fn
+
+        class THUMB(ctypes.Structure):                    # DWM_THUMBNAIL_PROPERTIES
+            _fields_ = [("dwFlags", wt.DWORD), ("rcDestination", wt.RECT), ("rcSource", wt.RECT),
+                        ("opacity", ctypes.c_ubyte), ("fVisible", wt.BOOL), ("fSourceClientAreaOnly", wt.BOOL)]
+
+        class KBD(ctypes.Structure):                      # KBDLLHOOKSTRUCT
+            _fields_ = [("vkCode", wt.DWORD), ("scanCode", wt.DWORD), ("flags", wt.DWORD), ("time", wt.DWORD),
+                        ("dwExtraInfo", ctypes.c_size_t)]
+
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("mouseData", wt.DWORD), ("dwFlags", wt.DWORD),
+                        ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD), ("time", wt.DWORD),
+                        ("dwExtraInfo", ctypes.c_size_t)]
+
+        class _U(ctypes.Union):
+            _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", wt.DWORD), ("u", _U)]
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+
+        class WINDOWPLACEMENT(ctypes.Structure):
+            _fields_ = [("length", wt.UINT), ("flags", wt.UINT), ("showCmd", wt.UINT), ("ptMinPosition", wt.POINT),
+                        ("ptMaxPosition", wt.POINT), ("rcNormalPosition", wt.RECT)]
+
+        class ANIMATIONINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wt.UINT), ("iMinAnimate", ctypes.c_int)]
+
+        class APPBARDATA(ctypes.Structure):
+            _fields_ = [("cbSize", wt.DWORD), ("hWnd", H), ("uCallbackMessage", wt.UINT), ("uEdge", wt.UINT),
+                        ("rc", wt.RECT), ("lParam", wt.LPARAM)]
+
+        class ICONINFO(ctypes.Structure):
+            _fields_ = [("fIcon", wt.BOOL), ("xHotspot", wt.DWORD), ("yHotspot", wt.DWORD),
+                        ("hbmMask", wt.HBITMAP), ("hbmColor", wt.HBITMAP)]
+
+        class BITMAP(ctypes.Structure):
+            _fields_ = [("bmType", wt.LONG), ("bmWidth", wt.LONG), ("bmHeight", wt.LONG), ("bmWidthBytes", wt.LONG),
+                        ("bmPlanes", wt.WORD), ("bmBitsPixel", wt.WORD), ("bmBits", ctypes.c_void_p)]
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
+                        ("biBitCount", wt.WORD), ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD),
+                        ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG), ("biClrUsed", wt.DWORD),
+                        ("biClrImportant", wt.DWORD)]
+        self.THUMB, self.KBD, self.INPUT, self.MONITORINFO = THUMB, KBD, INPUT, MONITORINFO
+        self.WINDOWPLACEMENT, self.ANIMATIONINFO, self.APPBARDATA = WINDOWPLACEMENT, ANIMATIONINFO, APPBARDATA
+        self.ICONINFO, self.BITMAP, self.BITMAPINFOHEADER = ICONINFO, BITMAP, BITMAPINFOHEADER
+        self.WNDENUMPROC = ctypes.WINFUNCTYPE(wt.BOOL, H, wt.LPARAM)
+        self.WINEVENTPROC = ctypes.WINFUNCTYPE(None, wt.HANDLE, wt.DWORD, H, wt.LONG, wt.LONG, wt.DWORD, wt.DWORD)
+        self.HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+        sig(u.EnumWindows, wt.BOOL, self.WNDENUMPROC, wt.LPARAM)
+        for name in ("IsWindow", "IsWindowVisible", "IsIconic", "IsZoomed"):
+            sig(getattr(u, name), wt.BOOL, H)
+        sig(u.GetWindowTextLengthW, ctypes.c_int, H)
+        sig(u.GetWindowTextW, ctypes.c_int, H, wt.LPWSTR, ctypes.c_int)
+        sig(u.GetClassNameW, ctypes.c_int, H, wt.LPWSTR, ctypes.c_int)
+        self._get_long = sig(getattr(u, "GetWindowLongPtrW", u.GetWindowLongW), LRESULT, H, ctypes.c_int)
+        self._set_long = sig(getattr(u, "SetWindowLongPtrW", u.SetWindowLongW), LRESULT, H, ctypes.c_int, LRESULT)
+        self._get_class_long = sig(getattr(u, "GetClassLongPtrW", u.GetClassLongW), ctypes.c_size_t, H, ctypes.c_int)
+        sig(u.GetAncestor, H, H, wt.UINT)
+        sig(u.GetLastActivePopup, H, H)
+        sig(u.GetWindow, H, H, wt.UINT)
+        sig(u.GetWindowThreadProcessId, wt.DWORD, H, P(wt.DWORD))
+        sig(u.GetForegroundWindow, H)
+        sig(u.SetForegroundWindow, wt.BOOL, H)
+        sig(u.BringWindowToTop, wt.BOOL, H)
+        sig(u.SwitchToThisWindow, None, H, wt.BOOL)
+        sig(u.ShowWindow, wt.BOOL, H, ctypes.c_int)
+        sig(u.PostMessageW, wt.BOOL, H, wt.UINT, wt.WPARAM, wt.LPARAM)
+        sig(u.SendMessageTimeoutW, LRESULT, H, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT, P(ctypes.c_size_t))
+        sig(u.GetWindowRect, wt.BOOL, H, P(wt.RECT))
+        sig(u.GetWindowPlacement, wt.BOOL, H, P(WINDOWPLACEMENT))
+        sig(u.SetWindowPos, wt.BOOL, H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT)
+        sig(u.SetWinEventHook, wt.HANDLE, wt.DWORD, wt.DWORD, wt.HMODULE, self.WINEVENTPROC, wt.DWORD, wt.DWORD,
+            wt.DWORD)
+        sig(u.UnhookWinEvent, wt.BOOL, wt.HANDLE)
+        sig(u.SetWindowsHookExW, wt.HANDLE, ctypes.c_int, self.HOOKPROC, wt.HINSTANCE, wt.DWORD)
+        sig(u.UnhookWindowsHookEx, wt.BOOL, wt.HANDLE)
+        sig(u.CallNextHookEx, LRESULT, wt.HANDLE, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+        sig(u.GetMessageW, wt.BOOL, P(wt.MSG), H, wt.UINT, wt.UINT)
+        sig(u.TranslateMessage, wt.BOOL, P(wt.MSG))
+        sig(u.DispatchMessageW, LRESULT, P(wt.MSG))
+        sig(u.PostThreadMessageW, wt.BOOL, wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM)
+        sig(u.GetAsyncKeyState, ctypes.c_short, ctypes.c_int)
+        sig(u.SendInput, wt.UINT, wt.UINT, P(INPUT), ctypes.c_int)
+        sig(u.keybd_event, None, wt.BYTE, wt.BYTE, wt.DWORD, ctypes.c_size_t)
+        sig(u.SystemParametersInfoW, wt.BOOL, wt.UINT, wt.UINT, ctypes.c_void_p, wt.UINT)
+        sig(u.GetLayeredWindowAttributes, wt.BOOL, H, P(wt.DWORD), P(wt.BYTE), P(wt.DWORD))
+        sig(u.SetLayeredWindowAttributes, wt.BOOL, H, wt.DWORD, wt.BYTE, wt.DWORD)
+        sig(u.MonitorFromWindow, wt.HMONITOR, H, wt.DWORD)
+        sig(u.MonitorFromPoint, wt.HMONITOR, wt.POINT, wt.DWORD)
+        sig(u.GetMonitorInfoW, wt.BOOL, wt.HMONITOR, P(MONITORINFO))
+        sig(u.FindWindowW, H, wt.LPCWSTR, wt.LPCWSTR)
+        sig(u.FindWindowExW, H, H, H, wt.LPCWSTR, wt.LPCWSTR)
+        sig(u.GetCursorPos, wt.BOOL, P(wt.POINT))
+        sig(u.RegisterShellHookWindow, wt.BOOL, H)
+        sig(u.DeregisterShellHookWindow, wt.BOOL, H)
+        sig(u.RegisterWindowMessageW, wt.UINT, wt.LPCWSTR)
+        sig(u.GetIconInfo, wt.BOOL, wt.HICON, P(ICONINFO))
+        sig(u.GetDC, wt.HDC, H)
+        sig(u.ReleaseDC, ctypes.c_int, H, wt.HDC)
+        sig(d.DwmGetWindowAttribute, ctypes.c_long, H, wt.DWORD, ctypes.c_void_p, wt.DWORD)
+        sig(d.DwmRegisterThumbnail, ctypes.c_long, H, H, P(wt.HANDLE))
+        sig(d.DwmUnregisterThumbnail, ctypes.c_long, wt.HANDLE)
+        sig(d.DwmUpdateThumbnailProperties, ctypes.c_long, wt.HANDLE, P(THUMB))
+        sig(d.DwmQueryThumbnailSourceSize, ctypes.c_long, wt.HANDLE, P(wt.SIZE))
+        sig(d.DwmFlush, ctypes.c_long)
+        sig(k.OpenProcess, wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
+        sig(k.QueryFullProcessImageNameW, wt.BOOL, wt.HANDLE, wt.DWORD, wt.LPWSTR, P(wt.DWORD))
+        sig(k.CloseHandle, wt.BOOL, wt.HANDLE)
+        sig(k.GetCurrentThreadId, wt.DWORD)
+        sig(k.GetModuleHandleW, wt.HMODULE, wt.LPCWSTR)
+        sig(g.GetObjectW, ctypes.c_int, wt.HANDLE, ctypes.c_int, ctypes.c_void_p)
+        sig(g.GetDIBits, ctypes.c_int, wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT)
+        sig(g.DeleteObject, wt.BOOL, wt.HANDLE)
+        sig(sh.SHAppBarMessage, ctypes.c_size_t, wt.DWORD, P(APPBARDATA))
+        self._exe_cache = {}
+
+    # ── window facts
+    def title(self, h):
+        n = self.u.GetWindowTextLengthW(h)
+        if n <= 0:
+            return ""
+        buf = self.ct.create_unicode_buffer(n + 1)
+        self.u.GetWindowTextW(h, buf, n + 1)
+        return buf.value
+
+    def class_name(self, h):
+        buf = self.ct.create_unicode_buffer(128)
+        self.u.GetClassNameW(h, buf, 128)
+        return buf.value
+
+    def ex_style(self, h):
+        return self._get_long(h, -20) & 0xFFFFFFFF                  # GWL_EXSTYLE
+
+    def pid(self, h):
+        pid = self.wt.DWORD()
+        self.u.GetWindowThreadProcessId(h, self.ct.byref(pid))
+        return pid.value
+
+    def exe(self, pid):
+        if pid in self._exe_cache:
+            return self._exe_cache[pid]
+        path = ""
+        hp = self.k.OpenProcess(0x1000, False, pid)                  # PROCESS_QUERY_LIMITED_INFORMATION
+        if hp:
+            buf, n = self.ct.create_unicode_buffer(1024), self.wt.DWORD(1024)
+            if self.k.QueryFullProcessImageNameW(hp, 0, buf, self.ct.byref(n)):
+                path = buf.value
+            self.k.CloseHandle(hp)
+        if len(self._exe_cache) > 512:
+            self._exe_cache.clear()
+        self._exe_cache[pid] = path
+        return path
+
+    def cloaked(self, h):
+        val = self.wt.DWORD()
+        return not self.d.DwmGetWindowAttribute(h, 14, self.ct.byref(val), 4) and val.value != 0   # DWMWA_CLOAKED
+
+    def frame(self, h):
+        """The visible frame (without the invisible resize borders), as (left, top, right, bottom)."""
+        r = self.wt.RECT()
+        if self.d.DwmGetWindowAttribute(h, 9, self.ct.byref(r), self.ct.sizeof(r)):       # EXTENDED_FRAME_BOUNDS
+            if not self.u.GetWindowRect(h, self.ct.byref(r)):
+                return None
+        return r.left, r.top, r.right, r.bottom
+
+    def is_switchable(self, h):
+        """Would Alt+Tab list this window? (visible, not cloaked, not a tool window, the active one of its owner)"""
+        u = self.u
+        if not u.IsWindowVisible(h) or self.cloaked(h):
+            return False
+        ex = self.ex_style(h)
+        if not ex & 0x00040000:                                     # WS_EX_APPWINDOW forces it in
+            if ex & 0x00000080 or ex & 0x08000000:                  # WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
+                return False
+            walk = u.GetAncestor(h, 3)                              # GA_ROOTOWNER (Raymond Chen's rule)
+            while True:
+                nxt = u.GetLastActivePopup(walk)
+                if nxt == walk or u.IsWindowVisible(nxt):
+                    break
+                walk = nxt
+            if walk != h:
+                return False
+        return bool(self.title(h)) and self.class_name(h) not in SHELL_CLASSES
+
+    def switchable_windows(self):
+        """Alt+Tab's list, most recently used first (Windows keeps top-level windows in that order)."""
+        out = []
+
+        def cb(h, _):
+            try:
+                if self.is_switchable(h):
+                    out.append(h)
+            except Exception:
+                pass
+            return True
+        proc = self.WNDENUMPROC(cb)
+        self.u.EnumWindows(proc, 0)
+        return out
+
+    def info(self, h):
+        pid = self.pid(h)
+        return {"hwnd": h, "title": self.title(h), "pid": pid, "exe": self.exe(pid),
+                "minimized": bool(self.u.IsIconic(h))}
+
+    # ── doing things to windows
+    def activate(self, h):
+        """Bring a window to the front, restoring it if minimized."""
+        u = self.u
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)                                      # SW_RESTORE
+        u.SwitchToThisWindow(h, True)
+        if u.GetForegroundWindow() != h:
+            inp = self.INPUT(type=0)                                # an empty mouse event makes us the process with
+            u.SendInput(1, self.ct.byref(inp), self.ct.sizeof(inp))  # the last input, which may set the foreground
+            u.SetForegroundWindow(h)
+            u.BringWindowToTop(h)
+        return u.GetForegroundWindow() == h
+
+    def minimize(self, h):
+        self.u.PostMessageW(h, 0x0112, 0xF020, 0)                   # WM_SYSCOMMAND, SC_MINIMIZE
+
+    def close(self, h):
+        self.u.PostMessageW(h, 0x0112, 0xF060, 0)                   # WM_SYSCOMMAND, SC_CLOSE
+
+    def mask_alt(self):
+        """Press and release an unassigned key, so a released Alt doesn't open the active app's menu bar."""
+        for flags in (0, 2):
+            self.u.keybd_event(VK_MASK, 0, flags, 0)
+
+    # ── hiding a window without touching what it draws (layered alpha)
+    def set_alpha(self, h, alpha):
+        """Make another app's window see-through (0) or opaque (255). Returns what to restore, or None if the
+        window can't be changed (elevated apps, or windows that draw their own transparency)."""
+        ex = self.ex_style(h)
+        old = None
+        if ex & 0x00080000:                                         # already WS_EX_LAYERED
+            key, a, flags = self.wt.DWORD(), self.wt.BYTE(), self.wt.DWORD()
+            if not self.u.GetLayeredWindowAttributes(h, self.ct.byref(key), self.ct.byref(a), self.ct.byref(flags)):
+                return None                                          # per-pixel alpha window: leave it alone
+            old = ("layered", key.value, a.value, flags.value)
+        else:
+            self._set_long(h, -20, ex | 0x00080000)
+            old = ("plain",)
+        if not self.u.SetLayeredWindowAttributes(h, 0, alpha, 2):  # LWA_ALPHA
+            self.restore_alpha(h, old)
+            return None
+        return old
+
+    def restore_alpha(self, h, old):
+        if not old or not self.u.IsWindow(h):
+            return
+        if old[0] == "plain":
+            self.u.SetLayeredWindowAttributes(h, 0, 255, 2)
+            self._set_long(h, -20, self.ex_style(h) & ~0x00080000)
+        else:
+            self.u.SetLayeredWindowAttributes(h, old[1], old[2], old[3])
+
+    # ── screens
+    def monitor_rects(self, h=None, point=None):
+        """(monitor rect, work area) of the monitor holding window h or a point, each (l, t, r, b)."""
+        mi = self.MONITORINFO(cbSize=self.ct.sizeof(self.MONITORINFO))
+        mon = (self.u.MonitorFromWindow(h, 2) if h else self.u.MonitorFromPoint(self.wt.POINT(*point), 2))
+        self.u.GetMonitorInfoW(mon, self.ct.byref(mi))
+        m, w = mi.rcMonitor, mi.rcWork
+        return (m.left, m.top, m.right, m.bottom), (w.left, w.top, w.right, w.bottom)
+
+    def cursor(self):
+        p = self.wt.POINT()
+        self.u.GetCursorPos(self.ct.byref(p))
+        return p.x, p.y
+
+    def taskbar_rects(self):
+        out = []
+        for cls in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            h = None
+            while True:
+                h = self.u.FindWindowExW(None, h, cls, None)
+                if not h:
+                    break
+                r = self.wt.RECT()
+                if self.u.IsWindowVisible(h) and self.u.GetWindowRect(h, self.ct.byref(r)):
+                    out.append((r.left, r.top, r.right, r.bottom))
+        return out
+
+    def taskbar_rect(self, near=None):
+        """The taskbar on the monitor holding point `near` (or the main one), as (l, t, r, b)."""
+        rects = self.taskbar_rects()
+        if near and rects:
+            mon, _ = self.monitor_rects(point=near)
+            for r in rects:
+                if covered_by(r, mon):
+                    return r
+        return rects[0] if rects else None
+
+    def min_animation(self):
+        info = self.ANIMATIONINFO(cbSize=self.ct.sizeof(self.ANIMATIONINFO))
+        self.u.SystemParametersInfoW(0x0048, info.cbSize, self.ct.byref(info), 0)        # SPI_GETANIMATION
+        return bool(info.iMinAnimate)
+
+    def set_min_animation(self, on):
+        """Windows' own minimize/maximize/open animations (Settings → Accessibility → Animation effects)."""
+        info = self.ANIMATIONINFO(cbSize=self.ct.sizeof(self.ANIMATIONINFO), iMinAnimate=int(bool(on)))
+        self.u.SystemParametersInfoW(0x0049, info.cbSize, self.ct.byref(info), 0x3)      # SPI_SETANIMATION, save+tell
+
+    # ── icons
+    def icon_image(self, h):
+        """The window's own icon as a QImage, or None."""
+        res = self.ct.c_size_t(0)
+        hicon = 0
+        for which in (1, 2, 0):                                     # ICON_BIG, ICON_SMALL2, ICON_SMALL
+            if self.u.SendMessageTimeoutW(h, 0x007F, which, 0, 0x0002, 40, self.ct.byref(res)) and res.value:
+                hicon = res.value
+                break
+        if not hicon:
+            hicon = self._get_class_long(h, -14) or self._get_class_long(h, -34)        # GCLP_HICON, GCLP_HICONSM
+        return self.hicon_to_image(hicon) if hicon else None
+
+    def hicon_to_image(self, hicon):
+        ct = self.ct
+        ii = self.ICONINFO()
+        if not self.u.GetIconInfo(hicon, ct.byref(ii)):
+            return None
+        try:
+            bm = self.BITMAP()
+            src = ii.hbmColor or ii.hbmMask
+            if not self.g.GetObjectW(src, ct.sizeof(bm), ct.byref(bm)):
+                return None
+            w, hgt = bm.bmWidth, bm.bmHeight if ii.hbmColor else bm.bmHeight // 2
+            if w <= 0 or hgt <= 0 or w > 512:
+                return None
+            hdr = self.BITMAPINFOHEADER(biSize=ct.sizeof(self.BITMAPINFOHEADER), biWidth=w, biHeight=-hgt,
+                                        biPlanes=1, biBitCount=32, biCompression=0)
+            buf = (ct.c_ubyte * (w * hgt * 4))()
+            dc = self.u.GetDC(None)
+            try:
+                if not ii.hbmColor or not self.g.GetDIBits(dc, ii.hbmColor, 0, hgt, buf, ct.byref(hdr), 0):
+                    return None
+                px = bytearray(buf)
+                if not any(px[3::4]):                               # an old icon without alpha: use its mask
+                    mbuf = (ct.c_ubyte * (w * hgt * 4))()
+                    mhdr = self.BITMAPINFOHEADER(biSize=ct.sizeof(self.BITMAPINFOHEADER), biWidth=w, biHeight=-hgt,
+                                                 biPlanes=1, biBitCount=32, biCompression=0)
+                    self.g.GetDIBits(dc, ii.hbmMask, 0, hgt, mbuf, ct.byref(mhdr), 0)
+                    mask = bytes(mbuf)
+                    for i in range(3, len(px), 4):
+                        px[i] = 0 if mask[i - 3] else 255
+            finally:
+                self.u.ReleaseDC(None, dc)
+            return QImage(bytes(px), w, hgt, w * 4, QImage.Format_ARGB32).copy()
+        finally:
+            for b in (ii.hbmColor, ii.hbmMask):
+                if b:
+                    self.g.DeleteObject(b)
+
+
+class Thumbnail:
+    """A live DWM thumbnail of window `src` drawn inside our window `dest`: the compositor draws it on the GPU,
+    so it costs us nothing per frame beyond telling DWM where it goes."""
+
+    def __init__(self, dest, src):
+        w = self.w = Win32.get()
+        self.handle = w.wt.HANDLE()
+        if w.d.DwmRegisterThumbnail(dest, src, w.ct.byref(self.handle)):
+            raise OSError("couldn't show a live preview of that window")
+        size = w.wt.SIZE()
+        w.d.DwmQueryThumbnailSourceSize(self.handle, w.ct.byref(size))
+        self.size = (size.cx, size.cy)
+
+    def update(self, dest, opacity=255, source=None, visible=True):
+        """dest/source are (l, t, r, b) in physical pixels; dest is relative to our window's top-left."""
+        w = self.w
+        p = w.THUMB()
+        p.dwFlags = 0x1 | 0x4 | 0x8 | (0x2 if source else 0)        # DESTINATION, OPACITY, VISIBLE, SOURCE
+        p.rcDestination = w.wt.RECT(*[int(round(v)) for v in dest])
+        if source:
+            p.rcSource = w.wt.RECT(*[int(round(v)) for v in source])
+        p.opacity = int(clamp(opacity, 0, 255))
+        p.fVisible = bool(visible)
+        w.d.DwmUpdateThumbnailProperties(self.handle, w.ct.byref(p))
+
+    def close(self):
+        if self.handle:
+            self.w.d.DwmUnregisterThumbnail(self.handle)
+            self.handle = None
+
+
+class WinEvents:
+    """Out-of-context WinEvent hooks: Windows calls `callback(event, hwnd)` on this (Qt's) thread for top-level
+    window events. Cheap: nothing is injected into other apps."""
+
+    def __init__(self, callback, ranges):
+        w = self.w = Win32.get()
+        self.callback = callback
+
+        def proc(_hook, event, hwnd, id_obj, id_child, _thread, _time):
+            if hwnd and id_obj == 0 and id_child == 0:              # OBJID_WINDOW, CHILDID_SELF
+                try:
+                    callback(event, hwnd)
+                except Exception as e:
+                    print(f"window event: {e}", file=sys.stderr)
+        self.proc = w.WINEVENTPROC(proc)                            # keep a reference: Windows calls it later
+        self.hooks = [w.u.SetWinEventHook(lo, hi, None, self.proc, 0, 0, 0x0000 | 0x0002)   # OUTOFCONTEXT,
+                      for lo, hi in ranges]                                                # SKIPOWNPROCESS
+
+    def close(self):
+        for h in self.hooks:
+            if h:
+                self.w.u.UnhookWinEvent(h)
+        self.hooks = []
+
+
+class KeyboardHook:
+    """A low-level keyboard hook on its own thread. handler(vk, down, flags) runs on that thread for every key
+    and returns True to swallow the key. It has to be quick: Windows drops hooks that keep it waiting."""
+
+    def __init__(self, handler):
+        self.handler = handler
+        self.tid = None
+        self.ok = threading.Event()
+        self.error = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        self.ok.wait(3)
+        if self.error:
+            raise OSError(self.error)
+
+    def _run(self):
+        w = Win32.get()
+        self.tid = w.k.GetCurrentThreadId()
+
+        def proc(code, wparam, lparam):
+            if code == 0:
+                kb = w.ct.cast(lparam, w.ct.POINTER(w.KBD)).contents
+                try:
+                    if self.handler(kb.vkCode, wparam in (0x100, 0x104), kb.flags):
+                        return 1
+                except Exception as e:
+                    print(f"keyboard hook: {e}", file=sys.stderr)
+            return w.u.CallNextHookEx(None, code, wparam, lparam)
+        self.proc = w.HOOKPROC(proc)
+        hook = w.u.SetWindowsHookExW(13, self.proc, w.k.GetModuleHandleW(None), 0)     # WH_KEYBOARD_LL
+        if not hook:
+            self.error = f"couldn't watch the keyboard (error {w.ct.get_last_error()})"
+            self.ok.set()
+            return
+        self.ok.set()
+        msg = w.wt.MSG()
+        while w.u.GetMessageW(w.ct.byref(msg), None, 0, 0) > 0:
+            w.u.TranslateMessage(w.ct.byref(msg))
+            w.u.DispatchMessageW(w.ct.byref(msg))
+        w.u.UnhookWindowsHookEx(hook)
+
+    def stop(self):
+        if self.tid:
+            Win32.get().u.PostThreadMessageW(self.tid, 0x0012, 0, 0)                     # WM_QUIT
+            self.thread.join(1)
 
 # ════════════════════════════════════════════════════════════════════
 #  Self-test (used by CI on Windows, and handy for bug reports)
