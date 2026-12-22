@@ -457,7 +457,10 @@ def test_effects_settings_defaults(tf, home):
     assert s["fx"]["minimize"] == "glide" and s["fx"]["alttab"] is True
 
 
-def test_effects_tab(tf, home, qapp):
+def test_effects_tab(tf, home, qapp, monkeypatch):
+    started = []
+    monkeypatch.setattr(tf, "start_tf_process", lambda *a, **k: started.append(a))   # no real effects process
+    monkeypatch.setattr(tf, "fx_running", lambda: False)
     w = tf.MainWindow()
     try:
         tab = tf.EffectsTab(w)
