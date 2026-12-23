@@ -156,8 +156,8 @@ Neither needs Python. The installed version updates itself: when a new release i
 These are Windows-only, and live in the **Effects** tab.
 
 - **Window effects** bring KDE Plasma's animations to Windows: minimized windows pour into the taskbar like a magic lamp (or shrink, glide or fade), come back out of it when restored, and new windows pop in. Pick the effects and speed, and watch a preview, in the Effects tab.
-- **Alt+Tab** opens a themed switcher with live previews of each window. Hold Alt, press Tab to move along (Shift+Tab to go back), and let go to switch. Arrows and the mouse work too; Esc cancels and Delete closes a window. A quick tap still switches straight to your last window.
-- **The dock** is a panel type (Panels → Add → Dock) that works as an animated taskbar: pinned and open apps, icons that pop in and shrink away as apps open and close, magnify under the mouse and bounce while launching. It can auto-hide and can hide the Windows taskbar while it runs.
+- **Alt+Tab** opens a themed switcher: live previews in a grid, a 3D cover flow, a 3D carousel, a 3D flip stack, or just icons. Hold Alt, press Tab to move along (Shift+Tab to go back), and let go to switch. Arrows and the mouse work too; Esc cancels and Delete closes a window. A quick tap still switches straight to your last window.
+- **The dock** is a panel type (Panels → Add → Dock) that works as an animated taskbar: pinned and open apps, icons that pop in and shrink away as apps open and close, magnify or lift under the mouse and bounce while launching. It can auto-hide when the mouse leaves, hide the Windows taskbar while it runs, and has its own theming options (tiles, markers, spacing, hover effects, labels). Right-click an app for End task.
 
 Turn them all off from the Effects tab, or with **Restore my original files**.
 

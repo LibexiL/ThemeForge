@@ -7,19 +7,28 @@
   - **Minimizing:** Magic lamp (the window pours into its taskbar or dock icon), Shrink into the taskbar, Glide down or Fade.
   - **Restoring** plays the same effect backwards, out of the icon.
   - **Opening:** new windows Pop in, Glide up or Fade in.
-  - The effects use live pictures of the windows, so videos and games keep moving while they animate. Windows' own minimize animation is turned off while ThemeForge's is on, and turned back on when you switch it off.
+  - The magic lamp is drawn from a snapshot of the window in 2 px rows, so its curve is smooth even for a full-screen window. The other effects use live pictures of the windows, so videos keep playing while they animate.
+  - Windows minimized with an effect stay invisible until they're restored, so restoring never flashes the whole window up before the effect plays. They're shown again if the effects are switched off or stop unexpectedly.
+  - Windows' own minimize animation is turned off while ThemeForge's is on, and turned back on when you switch it off.
   - A speed slider, and a preview that plays the chosen effect.
   - If ThemeForge is ever closed in the middle of an effect, the window is put back the next time it starts.
 - **Alt+Tab switcher** in your theme's colors:
-  - Live previews of every window (or a compact icons-only row), with the selection gliding between them and the screen dimmed behind.
+  - Five styles: live previews in a grid, **3D cover flow** (with a reflection), a **3D carousel** that rotates windows around a ring, a **3D flip stack** like Windows Vista's Flip 3D, or a compact row of icons.
+  - The 3D styles glide smoothly from window to window and use pictures of each window, taken in the background when you leave a window and when Alt+Tab starts.
   - Hold Alt and press Tab (Shift+Tab goes back), or use the arrow keys or the mouse. Enter switches, Esc cancels and Delete closes the selected window.
   - A quick Alt+Tab tap switches straight to the last window without showing the switcher.
   - Win+Tab and Ctrl+Alt+Tab still open Windows' own views.
 - **Dock**: a new panel type that works as an animated taskbar.
   - Shows pinned apps and everything that's open, grouped by app.
   - Icons pop in when an app opens and shrink away when it closes, grow under the mouse, bounce while an app is launching and glow when one needs your attention. A pill under the icon follows the active window.
-  - Click to switch to an app (or minimize it if it's already in front); click again to go through its windows. Middle-click opens a new copy. Right-click to pin, unpin or close.
-  - Can hide until the mouse reaches it or when a window touches it, and can hide the Windows taskbar while it's running (the taskbar comes back when the dock stops, even after a crash).
+  - Click to switch to an app (or minimize it if it's already in front); click again to go through its windows. Middle-click opens a new copy. Right-click to pin, unpin, close, or **End task** to force-quit an app that's stuck.
+  - **Auto-hide** when the mouse moves away from it, or when a window covers it. Touch the screen edge to bring it back. It hides in the panel's entrance style (slide, fade or pop).
+  - Can hide the Windows taskbar completely while it runs. The taskbar comes back when the dock stops, even after a crash.
+  - Theming: icon size and spacing, what happens under the mouse (magnify, lift, both, glow or nothing), tiles behind the icons (rounded squares, circles or outlines), the open-apps marker (dots and an active pill, dots, a line, a glow or none), a line between pinned and open apps, launch bounce, and app names on hover (can be turned off). Plus every panel's background, opacity, colors, corner radius, padding, outline and shadow.
+  - The Motion settings apply: entrance style for icons appearing and closing, animation speed, the breathing glow and shimmer, or animations off.
+  - Sits on the top or bottom of any screen, above the Windows taskbar. Position, offset and screen changes apply while it's running.
+  - Pinned shortcuts show the app's own icon, without the shortcut arrow.
+  - **Drag icons to rearrange the dock.** The others slide out of the way, and the order is remembered for pinned and open apps.
   - Minimized windows pour into their dock icon.
 
 ### Faster

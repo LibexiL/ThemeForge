@@ -35,12 +35,12 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import (QDateTime, QFileInfo, QFileSystemWatcher, QObject, QPointF, QProcess, QRectF,
+from PySide6.QtCore import (QDateTime, QFileInfo, QFileSystemWatcher, QObject, QPointF, QProcess, QRect, QRectF,
                             QSize, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QDesktopServices, QFont, QFontDatabase,
                            QFontMetricsF, QGradient, QGuiApplication, QIcon, QImage,
-                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-                           QRadialGradient)
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+                           QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QDateTimeEdit,
                                QDialog, QFileIconProvider, QSystemTrayIcon, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFontComboBox, QFormLayout, QFrame,
@@ -1248,7 +1248,9 @@ def panel_template(kind="launcher"):
          "lyrics_header": True, "lyrics_offset": 0,
          # dock
          "dock_icon": 48, "dock_magnify": 150, "dock_autohide": "never", "dock_hide_taskbar": False,
-         "dock_running": True, "dock_pinned": []}
+         "dock_running": True, "dock_pinned": [], "dock_labels": True, "dock_indicator": "auto",
+         "dock_tiles": "none", "dock_gap": 12, "dock_separator": True, "dock_hover": "magnify",
+         "dock_bounce": True, "dock_order": []}
     defaults = {
         "launcher": dict(name="Games", title="GAMES"),
         "nowplaying": dict(name="Now playing", title="NOW PLAYING", alignment="bottom_right", gap_y=220, width=400),
@@ -1262,7 +1264,7 @@ def panel_template(kind="launcher"):
         "notes": dict(name="Notes", title="NOTES", alignment="middle_left", width=320, background="frosted"),
         "lyrics": dict(name="Lyrics", alignment="middle_right", gap_y=120, width=420, background="frosted"),
         "dock": dict(name="Dock", alignment="bottom_middle", gap_x=0, gap_y=6, background="frosted", radius=20,
-                     shadow=True, autostart=True),
+                     shadow=True, autostart=True, padding=10),
     }
     if kind not in defaults:
         kind = p["kind"] = "launcher"
@@ -1353,8 +1355,13 @@ def launcher_items(folder):
 _count_cache = {}
 
 
-DOCK_AUTOHIDE_OPTS = [("never", "Always show it"), ("windows", "Hide when a window touches it"),
-                      ("always", "Hide until the mouse reaches it")]
+DOCK_AUTOHIDE_OPTS = [("never", "Never - always show it"), ("always", "When the mouse moves away from it"),
+                      ("windows", "When a window covers it")]
+DOCK_INDICATORS = [("auto", "Dots, and a pill for the active app"), ("dots", "Dots"), ("line", "Line under the icon"),
+                   ("glow", "Glow behind the icon"), ("none", "None")]
+DOCK_TILES = [("none", "None"), ("rounded", "Rounded squares"), ("circle", "Circles"), ("outline", "Outlines")]
+DOCK_HOVER = [("magnify", "Magnify"), ("lift", "Lift up"), ("both", "Magnify and lift"), ("glow", "Glow"),
+              ("none", "None")]
 
 
 def panel_item_count(panel):
@@ -5082,6 +5089,10 @@ class DesktopWindow(QWidget):
             self.layer_timer.stop()
 
     def check_reload(self):
+        if IS_WINDOWS:
+            self.polls = getattr(self, "polls", 0) + 1
+            if self.polls % 10 == 0:
+                recover_fx_orphans()
         stamp = (_mtime(SETTINGS_FILE), _mtime(LIVE_PALETTE_FILE))
         if stamp == self.stamp:
             return True
@@ -9852,8 +9863,15 @@ class PanelsTab(QWidget):
         "notes": [("notes_file", "file", "Notes file", None), ("max_lines", "int", "Show up to", (1, 60, " lines"))],
         "dock": [("dock_pinned", "pins", "Pinned apps", None),
                  ("dock_icon", "int", "Icon size", (24, 128, " px")),
-                 ("dock_magnify", "int", "Magnify under the mouse", (100, 250, " %")),
-                 ("dock_autohide", "combo", "Hiding", DOCK_AUTOHIDE_OPTS),
+                 ("dock_gap", "int", "Space between icons", (0, 60, " px")),
+                 ("dock_hover", "combo", "Under the mouse", DOCK_HOVER),
+                 ("dock_magnify", "int", "Magnify by", (100, 250, " %")),
+                 ("dock_tiles", "combo", "Behind each icon", DOCK_TILES),
+                 ("dock_indicator", "combo", "Open apps marker", DOCK_INDICATORS),
+                 ("dock_autohide", "combo", "Auto-hide", DOCK_AUTOHIDE_OPTS),
+                 ("dock_labels", "bool", "Show app names when hovering", None),
+                 ("dock_separator", "bool", "Line between pinned and open apps", None),
+                 ("dock_bounce", "bool", "Bounce while an app starts", None),
                  ("dock_running", "bool", "Show open apps too", None),
                  ("dock_hide_taskbar", "bool", "Hide the Windows taskbar while the dock runs", None)],
         "lyrics": [("lyrics_size", "int", "Text size", (8, 48, " pt")),
@@ -9870,6 +9888,7 @@ class PanelsTab(QWidget):
             ("font", "font", "Font", None), ("font_scale", "int", "Text size", (60, 160, " %")),
             ("radius", "int", "Corner radius", (0, 60, " px")), ("padding", "int", "Padding", (4, 80, " px")),
             ("border", "bool", "Outline", None), ("shadow", "bool", "Drop shadow", None)]
+    NOT_FOR = {"dock": {"width", "title", "glow", "hover_fade"}}      # Look/Motion rows that mean nothing there
     MOTION = [("animations", "bool", "Animations", None), ("entrance", "combo", "Entrance", ENTRANCES),
               ("anim_speed", "int", "Animation speed", (25, 300, " %")),
               ("shimmer", "bool", "Animated shimmer outline", None), ("pulse", "bool", "Breathing glow", None),
@@ -9952,6 +9971,7 @@ class PanelsTab(QWidget):
         self.notes_tools.clicked.connect(self.create_notes)
         self.content_form.addRow("", self.notes_tools)
         mv.addWidget(gb)
+        self.style_forms = {}
         for title, fields in (("Look", self.LOOK), ("Motion", self.MOTION), ("Placement", self.PLACE)):
             gb = QGroupBox(title)
             f = QFormLayout(gb)
@@ -9963,6 +9983,7 @@ class PanelsTab(QWidget):
                 else:
                     f.addRow(label, w)
                 self.inputs[key] = w
+                self.style_forms[key] = f
             mv.addWidget(gb)
         mv.addStretch()
         mid_scroll.setWidget(mid)
@@ -10091,6 +10112,8 @@ class PanelsTab(QWidget):
             w.setEnabled(self.cur is not None)
             if key in self.content_rows:
                 self.content_form.setRowVisible(w, self.content_rows[key] == kind)
+            elif key in self.style_forms:
+                self.style_forms[key].setRowVisible(w, key not in self.NOT_FOR.get(kind, ()))
             if not self.cur:
                 continue
             val = self.cur[key]
@@ -11582,6 +11605,13 @@ class Win32:
         sig(g.GetObjectW, ctypes.c_int, wt.HANDLE, ctypes.c_int, ctypes.c_void_p)
         sig(g.GetDIBits, ctypes.c_int, wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT)
         sig(g.DeleteObject, wt.BOOL, wt.HANDLE)
+        sig(g.CreateCompatibleDC, wt.HDC, wt.HDC)
+        sig(g.CreateCompatibleBitmap, wt.HBITMAP, wt.HDC, ctypes.c_int, ctypes.c_int)
+        sig(g.SelectObject, wt.HANDLE, wt.HDC, wt.HANDLE)
+        sig(g.BitBlt, wt.BOOL, wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HDC, ctypes.c_int,
+            ctypes.c_int, wt.DWORD)
+        sig(g.DeleteDC, wt.BOOL, wt.HDC)
+        sig(u.PrintWindow, wt.BOOL, H, wt.HDC, wt.UINT)
         sig(sh.SHAppBarMessage, ctypes.c_size_t, wt.DWORD, P(APPBARDATA))
         self._exe_cache = {}
 
@@ -11772,6 +11802,56 @@ class Win32:
         """Windows' own minimize/maximize/open animations (Settings → Accessibility → Animation effects)."""
         info = self.ANIMATIONINFO(cbSize=self.ct.sizeof(self.ANIMATIONINFO), iMinAnimate=int(bool(on)))
         self.u.SystemParametersInfoW(0x0049, info.cbSize, self.ct.byref(info), 0x3)      # SPI_SETANIMATION, save+tell
+
+    # ── snapshots
+    def _snap(self, width, height, draw):
+        """Run draw(memory_dc) on a width×height bitmap and return it as a QImage, or None if nothing was drawn."""
+        if width <= 0 or height <= 0 or width * height > 40_000_000:
+            return None
+        ct, g = self.ct, self.g
+        screen = self.u.GetDC(None)
+        mem = g.CreateCompatibleDC(screen)
+        bmp = g.CreateCompatibleBitmap(screen, width, height)
+        try:
+            old = g.SelectObject(mem, bmp)
+            ok = draw(mem)
+            g.SelectObject(mem, old)
+            if not ok:
+                return None
+            hdr = self.BITMAPINFOHEADER(biSize=ct.sizeof(self.BITMAPINFOHEADER), biWidth=width, biHeight=-height,
+                                        biPlanes=1, biBitCount=32, biCompression=0)
+            buf = (ct.c_ubyte * (width * height * 4))()
+            if not g.GetDIBits(screen, bmp, 0, height, buf, ct.byref(hdr), 0):
+                return None
+            img = QImage(bytes(buf), width, height, width * 4, QImage.Format_RGB32).copy()
+        finally:
+            g.DeleteObject(bmp)
+            g.DeleteDC(mem)
+            self.u.ReleaseDC(None, screen)
+        if blank_image(img):
+            return None
+        return img.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+
+    def capture(self, rect):
+        """What's on screen in rect (physical pixels), including layered windows such as our own."""
+        l, t, r, b = (int(round(v)) for v in rect)
+        screen = self.u.GetDC(None)
+        try:
+            return self._snap(r - l, b - t, lambda mem: self.g.BitBlt(mem, 0, 0, r - l, b - t, screen, l, t,
+                                                                      0x00CC0020 | 0x40000000))   # SRCCOPY|CAPTUREBLT
+        finally:
+            self.u.ReleaseDC(None, screen)
+
+    def print_window(self, h, rect=None):
+        """Ask a window to draw itself (works while it's see-through), cropped to its visible frame."""
+        wr = self.wt.RECT()
+        if not self.u.GetWindowRect(h, self.ct.byref(wr)):
+            return None
+        img = self._snap(wr.right - wr.left, wr.bottom - wr.top,
+                         lambda mem: self.u.PrintWindow(h, mem, 2))          # PW_RENDERFULLCONTENT
+        if img is None or not rect:
+            return img
+        return img.copy(int(rect[0] - wr.left), int(rect[1] - wr.top), int(rect[2] - rect[0]), int(rect[3] - rect[1]))
 
     # ── icons
     def icon_image(self, h):
@@ -12003,11 +12083,12 @@ def lamp_n(src):
     return int(clamp(max(src[3] - src[1], src[2] - src[0]) / 12, 24, 72))
 
 
-def fx_frame(effect, src, dst, p, opening=False):
+def fx_frame(effect, src, dst, p, opening=False, rows=None):
     """[(source band or None, dest rect, opacity 0-255)] for one frame of an effect at progress p (0..1).
-    Minimize effects run p 0→1; a restore plays the same frames backwards."""
+    Minimize effects run p 0→1; a restore plays the same frames backwards. `rows`: lamp strips (default: few
+    enough for live thumbnails; a drawn snapshot uses lamp_rows for a smooth edge)."""
     if effect == "lamp":
-        strips, _ = lamp_strips(src, dst, p, lamp_n(src))
+        strips, _ = lamp_strips(src, dst, p, rows or lamp_n(src))
         op = 255 * (1 - ease_in_out((p - 0.82) / 0.18))
         return [(band, rect, op) for band, rect in strips]
     k = ease_in_out(p)
@@ -12092,8 +12173,76 @@ class FxOverlay(QWidget):
         pass
 
 
+class FxCanvas(QWidget):
+    """A click-through, always-on-top window that draws a window's snapshot warped into the magic-lamp shape.
+    Rows are 2 px tall with smoothed edges, and only the part that changed is redrawn each frame."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setWindowTitle("themeforge-fx")
+        self.origin = (0, 0)
+        self.img, self.strips, self.opacity, self.box = None, [], 255, None
+
+    def place(self, rect):
+        """Cover rect (physical pixels)."""
+        if not self.isVisible():
+            self.show()
+        Win32.get().u.SetWindowPos(int(self.winId()), -1, int(rect[0]), int(rect[1]), int(rect[2] - rect[0]),
+                                   int(rect[3] - rect[1]), 0x0010 | 0x0040)
+        self.origin = (int(rect[0]), int(rect[1]))
+
+    def show_frame(self, img, strips, opacity):
+        self.img, self.strips, self.opacity = img, strips, opacity
+        ox, oy = self.origin
+        box = None
+        for _, (l, t, r, b) in strips:
+            if r - l >= 0.3 and b - t > 0:
+                box = (l, t, r, b) if box is None else (min(box[0], l), min(box[1], t), max(box[2], r), max(box[3], b))
+        dirty = [x for x in (self.box, box) if x]
+        self.box = box
+        if dirty:
+            d = self.devicePixelRatioF() or 1.0
+            l, t = min(x[0] for x in dirty) - ox, min(x[1] for x in dirty) - oy
+            r, b = max(x[2] for x in dirty) - ox, max(x[3] for x in dirty) - oy
+            self.update(int(l / d) - 2, int(t / d) - 2, int((r - l) / d) + 5, int((b - t) / d) + 5)
+
+    def clear(self):
+        self.img, self.strips, self.box = None, [], None
+        self.hide()
+
+    def paintEvent(self, e):
+        if self.img is None or not self.strips:
+            return
+        qp = QPainter(self)
+        d = self.devicePixelRatioF() or 1.0
+        qp.scale(1 / d, 1 / d)
+        qp.translate(-self.origin[0], -self.origin[1])
+        qp.setRenderHint(QPainter.SmoothPixmapTransform)
+        qp.setRenderHint(QPainter.Antialiasing)
+        qp.setOpacity(clamp(self.opacity / 255))
+        iw, ih = self.img.width(), self.img.height()
+        for band, (l, t, r, b) in self.strips:
+            if r - l < 0.3 or b - t <= 0:
+                continue
+            sl, st, sr, sb = band_rect(band, iw, ih) or (0, 0, iw, ih)
+            qp.drawImage(QRectF(l, t, r - l, b - t), self.img, QRectF(sl, st, sr - sl, sb - st))
+        qp.end()
+
+
+def lamp_rows(src, vertical=True):
+    """Rows for drawing the lamp from a snapshot: one per 2 px, so the curve's edge looks smooth."""
+    size = (src[3] - src[1]) if vertical else (src[2] - src[0])
+    return int(clamp(size / 2, 24, 720))
+
+
 class FxAnim:
-    """One running effect on one window."""
+    """One running effect on one window. The magic lamp draws a snapshot of the window ("painted"); the other
+    effects move one live DWM thumbnail; "slices" is the lamp made of thumbnail strips, used when no snapshot
+    could be taken."""
 
     def __init__(self, fx, hwnd, kind, effect, src, dst, duration):
         self.fx, self.hwnd, self.kind, self.effect = fx, hwnd, kind, effect
@@ -12101,13 +12250,29 @@ class FxAnim:
         self.t0 = time.monotonic()
         self.thumbs = []
         self.size = None
+        self.img, self.canvas = None, None
+        self.mode = "thumb"
 
-    def start(self, overlay_hwnd):
-        n = lamp_n(self.src) if self.effect == "lamp" else 1
+    def start(self, overlay_hwnd, slices=False):
+        n = lamp_n(self.src) if slices else 1
+        self.mode = "slices" if slices else "thumb"
         for _ in range(n):
             t = Thumbnail(overlay_hwnd, self.hwnd)
             self.thumbs.append(t)
         self.size = self.thumbs[0].size
+
+    def paint_with(self, img, canvas):
+        """Switch to drawing a snapshot on our own canvas (the live thumbnail, if any, goes once it's covered)."""
+        self.img, self.canvas, self.mode = img, canvas, "painted"
+        s, d = self.src, self.dst
+        canvas.place((min(s[0], d[0]) - 2, min(s[1], d[1]) - 2, max(s[2], d[2]) + 2, max(s[3], d[3]) + 2))
+        self.t0 = time.monotonic()
+        self.draw(None)
+        canvas.repaint()
+        if self.thumbs:
+            Win32.get().d.DwmFlush()                       # the drawn copy is on screen: drop the live one
+            self.close_thumbs()
+            self.t0 = time.monotonic()
 
     def progress(self):
         return clamp((time.monotonic() - self.t0) / self.duration)
@@ -12115,7 +12280,18 @@ class FxAnim:
     def draw(self, origin):
         k = self.progress()
         p = 1 - k if self.kind == "restore" else k
-        frames = fx_frame(self.effect, self.src, self.dst, p, opening=self.kind == "open")
+        if self.mode == "painted":
+            vertical = lamp_strips(self.src, self.dst, 0.0, 1)[1]
+            strips, _ = lamp_strips(self.src, self.dst, p, lamp_rows(self.src, vertical))
+            self.canvas.show_frame(self.img, strips, 255 * (1 - ease_in_out((p - 0.82) / 0.18)))
+            return k >= 1
+        if self.mode == "slices":
+            frames = fx_frame("lamp", self.src, self.dst, p)
+        elif self.effect == "lamp":                       # waiting for the snapshot: hold the window where it is
+            frames = [(None, self.src if self.kind != "restore" else self.dst, 255 if self.kind != "restore" else 0)]
+            k = 0
+        else:
+            frames = fx_frame(self.effect, self.src, self.dst, p, opening=self.kind == "open")
         ox, oy = origin
         sw, sh = self.size
         for t, (band, rect, op) in zip(self.thumbs, frames):
@@ -12124,31 +12300,47 @@ class FxAnim:
             t.update(dest, op, source, visible=dest[2] - dest[0] >= 1 and dest[3] - dest[1] >= 1)
         return k >= 1
 
-    def close(self):
+    def close_thumbs(self):
         for t in self.thumbs:
             t.close()
         self.thumbs = []
+
+    def close(self):
+        self.close_thumbs()
+        if self.canvas is not None:
+            self.fx.release_canvas(self.canvas)
+            self.canvas = None
 
 
 class WindowFx(QObject):
     """KDE-style window effects on Windows: minimizing pours a window into the taskbar (magic lamp, shrink, glide
     or fade); restoring plays it backwards; new windows pop in. Windows' own minimize animation is switched off
-    while this runs and put back when it stops."""
+    while this runs and put back when it stops.
+    A window minimized with an effect is kept see-through while it's minimized, so restoring it doesn't flash the
+    whole window up before the effect starts; its snapshot is kept to play the restore from."""
+    SNAPSHOTS = 6
 
     def __init__(self, conf):
         super().__init__()
         self.w = Win32.get()
         self.conf = dict(FX_DEFAULTS, **(conf or {}))
         self.rects, self.anims, self.hidden = {}, {}, {}
+        self.snapshots = {}                                # hwnd → snapshot taken as it was minimized
+        self.prehidden = set()                             # minimized windows kept see-through for their restore
+        self.canvases = []
         self.known = set(self.w.switchable_windows())
         for h in self.known:
             self.rects[h] = self.w.frame(h)
         self.overlay = FxOverlay()
+        first = FxCanvas()                                 # made ahead, so the first minimize doesn't wait for it
+        first.winId()
+        self.canvases.append(first)
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setInterval(8)
         self.timer.timeout.connect(self.tick)
         self.counts = {"minimize": 0, "restore": 0, "open": 0}
+        self.stats = {"painted": 0, "slices": 0, "thumb": 0, "prehidden": 0, "from_snapshot": 0}
         self.native_anim = self.w.min_animation()
         if self.native_anim and self.conf["minimize"] != "off":
             self.w.set_min_animation(False)
@@ -12162,12 +12354,30 @@ class WindowFx(QObject):
         want_native = self.conf["minimize"] == "off"
         if self.w.min_animation() != want_native:
             self.w.set_min_animation(want_native and self.native_anim)
+        if want_native or not self.conf["restore"]:
+            for h in list(self.prehidden):
+                self.unhide(h)
 
     def speed(self):
         return 100 / max(25, self.conf.get("speed", 100))
 
+    def canvas(self):
+        return self.canvases.pop() if self.canvases else FxCanvas()
+
+    def release_canvas(self, c):
+        c.clear()
+        if len(self.canvases) < 3:
+            self.canvases.append(c)
+        else:
+            c.close()
+
     def on_event(self, event, h):
         w = self.w
+        if event == EVENT_SYSTEM_FOREGROUND and self.conf.get("alttab") and \
+                self.conf.get("alttab_style") in ALTTAB_3D:
+            prev, self.last_fg = getattr(self, "last_fg", None), h
+            if prev and prev != h and prev in self.known:
+                WindowShots.get().request([prev])          # a picture of the window you just left, for Alt+Tab
         if event == EVENT_OBJECT_LOCATIONCHANGE or event == EVENT_SYSTEM_FOREGROUND:
             if h in self.rects or (w.u.GetAncestor(h, 2) == h and h in self.known):
                 if not w.u.IsIconic(h) and h not in self.anims:
@@ -12175,6 +12385,9 @@ class WindowFx(QObject):
         elif event == EVENT_OBJECT_DESTROY:
             self.rects.pop(h, None)
             self.known.discard(h)
+            self.snapshots.pop(h, None)
+            if WindowShots._inst:
+                WindowShots._inst.forget(h)
             self.finish(h)
         elif event == EVENT_OBJECT_SHOW:
             if h not in self.known and w.u.GetAncestor(h, 2) == h and w.is_switchable(h):
@@ -12183,25 +12396,30 @@ class WindowFx(QObject):
                 if self.conf["open"] != "off":
                     self.begin(h, "open")
         elif event == EVENT_SYSTEM_MINIMIZESTART:
-            if self.conf["minimize"] != "off" and h in self.known or w.is_switchable(h):
+            if self.conf["minimize"] != "off" and (h in self.known or w.is_switchable(h)):
                 self.known.add(h)
                 self.begin(h, "minimize")
         elif event == EVENT_SYSTEM_MINIMIZEEND:
             if self.conf["minimize"] != "off" and self.conf["restore"]:
                 self.begin(h, "restore")
+            else:
+                self.unhide(h)
 
     def begin(self, h, kind):
         w = self.w
-        self.finish(h)
+        keep_hidden = kind == "restore" and h in self.prehidden
+        self.finish(h, unhide=not keep_hidden)
+        self.prehidden.discard(h)
         if kind == "minimize":
             src = self.rects.get(h)
         else:
             src = w.frame(h)
             self.rects[h] = src
         if not src or src[2] - src[0] < 40 or src[3] - src[1] < 30:
+            self.unhide(h)
             return
-        if kind != "minimize":                             # the real window is already showing: hide it while
-            old = w.set_alpha(h, 0)                        # its thumbnail plays the effect, then show it again
+        if kind != "minimize" and not keep_hidden:         # the real window is already showing: hide it while
+            old = w.set_alpha(h, 0)                        # the effect plays, then show it again
             if old is None:
                 return
             self.hidden[h] = old
@@ -12210,8 +12428,13 @@ class WindowFx(QObject):
         dst = taskbar_target(w, src, h)
         dur = (0.22 if kind == "open" else 0.36 if effect == "lamp" else 0.26) * self.speed()
         anim = FxAnim(self, h, kind, effect, src, dst, dur)
+        snap = self.snapshots.get(h) if kind == "restore" and effect == "lamp" else None
         try:
-            anim.start(self.overlay.cover(virtual_screen(w)))
+            if snap is not None:
+                self.stats["from_snapshot"] += 1
+                anim.paint_with(snap, self.canvas())
+            else:
+                anim.start(self.overlay.cover(virtual_screen(w)))
         except Exception as e:
             print(f"effect: {e}", file=sys.stderr)
             anim.close()
@@ -12221,9 +12444,40 @@ class WindowFx(QObject):
             anim.t0 += 0.04                                # let the app draw its first frame
         self.anims[h] = anim
         self.counts[kind] += 1
-        anim.draw(self.overlay.origin)
+        if anim.mode != "painted":
+            anim.draw(self.overlay.origin)
+            if effect == "lamp":
+                QTimer.singleShot(0, lambda: self.snapshot(h, anim))
         if not self.timer.isActive():
             self.timer.start()
+
+    def snapshot(self, h, anim):
+        """Take the picture the lamp is drawn from: the live thumbnail now on screen (minimize) or the window
+        itself (restore), then switch the effect to drawing it. Falls back to thumbnail strips."""
+        if self.anims.get(h) is not anim or anim.mode != "thumb":
+            return
+        w = self.w
+        img = None
+        try:
+            if anim.kind == "minimize":
+                w.d.DwmFlush()                             # make sure the thumbnail has been drawn
+                img = w.capture(anim.src)
+            else:
+                img = w.print_window(h, anim.src)
+            if img is not None:
+                img = round_corners(img, w, h, anim.src)
+                anim.paint_with(img, self.canvas())
+                return
+        except Exception as e:
+            print(f"effect snapshot: {e}", file=sys.stderr)
+        try:
+            ov = self.overlay.cover(virtual_screen(w))
+            anim.close_thumbs()
+            anim.start(ov, slices=True)
+            anim.t0 = time.monotonic()
+        except Exception as e:
+            print(f"effect: {e}", file=sys.stderr)
+            self.finish(h)
 
     def tick(self):
         for h, anim in list(self.anims.items()):
@@ -12233,22 +12487,45 @@ class WindowFx(QObject):
                 print(f"effect: {e}", file=sys.stderr)
                 done = True
             if done:
-                self.finish(h)
+                self.finish(h, done=True)
         if not self.anims:
             self.timer.stop()
             self.overlay.hide()
 
-    def finish(self, h):
+    def finish(self, h, unhide=True, done=False):
         anim = self.anims.pop(h, None)
+        if anim and done:
+            self.stats[anim.mode] += 1
+        if anim and done and anim.kind == "minimize":
+            if anim.img is not None:
+                self.snapshots.pop(h, None)
+                self.snapshots[h] = anim.img
+                if self.conf.get("alttab_style") in ALTTAB_3D:
+                    WindowShots.get().put(h, anim.img)     # minimized windows still have a picture in Alt+Tab
+                while len(self.snapshots) > self.SNAPSHOTS:
+                    self.snapshots.pop(next(iter(self.snapshots)))
+            if self.conf["restore"] and self.w.u.IsIconic(h) and h not in self.hidden:
+                old = self.w.set_alpha(h, 0)               # keep it see-through while minimized (see above)
+                if old is not None:
+                    self.hidden[h] = old
+                    self.prehidden.add(h)
+                    self.stats["prehidden"] += 1
+                    save_fx_hidden(self.hidden)
+            unhide = False
+        if unhide and h not in self.prehidden:
+            if self.unhide(h) and anim is not None:
+                self.w.d.DwmFlush()                        # the window is back on screen before its stand-in goes
         if anim:
             anim.close()
-        self.unhide(h)
 
     def unhide(self, h):
+        self.prehidden.discard(h)
         old = self.hidden.pop(h, None)
         if old is not None:
             self.w.restore_alpha(h, old)
             save_fx_hidden(self.hidden)
+            return True
+        return False
 
     def shutdown(self):
         self.events.close()
@@ -12259,6 +12536,41 @@ class WindowFx(QObject):
         if self.native_anim and not self.w.min_animation():
             self.w.set_min_animation(True)
         self.overlay.close()
+        for c in self.canvases:
+            c.close()
+        self.canvases = []
+
+
+def blank_image(img):
+    """True for an all-black picture: a snapshot that didn't work (a plain white window is fine)."""
+    w, h = img.width(), img.height()
+    if w < 2 or h < 2:
+        return True
+    return all(img.pixel(int((w - 1) * x), int((h - 1) * y)) & 0xFFFFFF == 0
+               for x in (0, 0.13, 0.31, 0.5, 0.69, 0.87, 1) for y in (0, 0.17, 0.38, 0.5, 0.62, 0.83, 1))
+
+
+def round_corners(img, w, h, rect):
+    """Windows 11 draws windows with rounded corners, so a snapshot's square corners hold bits of whatever was
+    behind: cut them off (not for maximized windows, which are square)."""
+    try:
+        if sys.getwindowsversion().build < 22000:
+            return img
+        _, work = w.monitor_rects(h)
+        if tuple(rect) == tuple(work) or w.u.IsZoomed(h):
+            return img
+    except Exception:
+        return img
+    out = img.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    r = 8 * max(1.0, (QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1))
+    qp = QPainter(out)
+    qp.setRenderHint(QPainter.Antialiasing)
+    qp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0, 0, out.width(), out.height()), r, r)
+    qp.fillPath(path, QColor(0, 0, 0, 255))
+    qp.end()
+    return out
 
 
 def virtual_screen(w):
@@ -12272,7 +12584,9 @@ def save_fx_hidden(hidden):
     try:
         if hidden:
             FX_HIDDEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-            FX_HIDDEN_FILE.write_text(json.dumps([[h, list(old)] for h, old in hidden.items()]), encoding="utf-8")
+            FX_HIDDEN_FILE.write_text(json.dumps({"pid": os.getpid(),
+                                                  "windows": [[h, list(old)] for h, old in hidden.items()]}),
+                                      encoding="utf-8")
         else:
             FX_HIDDEN_FILE.unlink(missing_ok=True)
     except OSError:
@@ -12286,7 +12600,8 @@ def recover_fx_hidden():
     n = 0
     try:
         w = Win32.get()
-        for h, old in json.loads(FX_HIDDEN_FILE.read_text(encoding="utf-8")):
+        data = json.loads(FX_HIDDEN_FILE.read_text(encoding="utf-8"))
+        for h, old in (data.get("windows", []) if isinstance(data, dict) else data):
             if w.u.IsWindow(h):
                 w.restore_alpha(h, tuple(old))
                 n += 1
@@ -12295,7 +12610,113 @@ def recover_fx_hidden():
     FX_HIDDEN_FILE.unlink(missing_ok=True)
     return n
 
+def pid_alive(pid):
+    try:
+        import psutil
+        return psutil.pid_exists(pid)
+    except ImportError:
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+
+def recover_fx_orphans():
+    """If the effects process died while it had windows see-through (minimized ones wait like that for their
+    restore effect), show them again now and put Windows' own minimize animation back. Cheap when there's
+    nothing to do; panels call it every few seconds."""
+    if not IS_WINDOWS or not FX_HIDDEN_FILE.exists():
+        return 0
+    try:
+        data = json.loads(FX_HIDDEN_FILE.read_text(encoding="utf-8"))
+        pid = data.get("pid") if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return 0
+    if pid and pid_alive(pid):
+        return 0
+    n = recover_fx_hidden()
+    try:
+        if FX_NATIVE_FILE.exists() and FX_NATIVE_FILE.read_text(encoding="utf-8").strip() == "1":
+            Win32.get().set_min_animation(True)
+    except OSError:
+        pass
+    return n
+
 # ── Alt+Tab switcher (Windows) ─────────────────────────────────────
+
+ALTTAB_STYLES = [("thumbs", "Live previews in a grid"), ("coverflow", "3D cover flow"),
+                 ("carousel", "3D carousel"), ("flip", "3D flip stack"), ("icons", "Icons only (compact)")]
+ALTTAB_3D = ("coverflow", "carousel", "flip")
+
+
+class WindowShots(QObject):
+    """Small pictures of windows for the 3D Alt+Tab styles (which tilt them in perspective, something live DWM
+    previews can't do). Taken on a background thread with PrintWindow, so nothing waits for them: when you
+    leave a window, when Alt+Tab starts, and from the magic lamp's snapshot when a window is minimized."""
+    ready = Signal(object)
+    MAX_W, KEEP = 560, 48
+    _inst = None
+
+    @classmethod
+    def get(cls):
+        if cls._inst is None:
+            cls._inst = cls()
+        return cls._inst
+
+    def __init__(self):
+        super().__init__()
+        import queue
+        import threading
+        self.imgs = {}
+        self.lock = threading.Lock()
+        self.q = queue.Queue()
+        self.pending = set()
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def shrink(self, img):
+        if img.width() > self.MAX_W:
+            img = img.scaledToWidth(self.MAX_W, Qt.SmoothTransformation)
+        return img
+
+    def put(self, h, img):
+        if img is None:
+            return
+        with self.lock:
+            self.imgs.pop(h, None)
+            self.imgs[h] = self.shrink(img)
+            while len(self.imgs) > self.KEEP:
+                self.imgs.pop(next(iter(self.imgs)))
+        self.ready.emit(h)
+
+    def get_shot(self, h):
+        with self.lock:
+            return self.imgs.get(h)
+
+    def forget(self, h):
+        with self.lock:
+            self.imgs.pop(h, None)
+
+    def request(self, hwnds):
+        for h in hwnds:
+            if h not in self.pending:
+                self.pending.add(h)
+                self.q.put(h)
+
+    def work(self):
+        while True:
+            h = self.q.get()
+            self.pending.discard(h)
+            try:
+                w = Win32.get()
+                if not w.u.IsWindow(h) or w.u.IsIconic(h):
+                    continue
+                img = w.print_window(h, w.frame(h))
+                if img is not None:
+                    self.put(h, img)
+            except Exception as e:
+                print(f"window picture: {e}", file=sys.stderr)
+
 
 class AltTabSwitcher(QWidget):
     """A KDE-style Alt+Tab in your palette: live previews of every window (drawn by DWM on the GPU), a highlight
@@ -12321,6 +12742,10 @@ class AltTabSwitcher(QWidget):
         self.shown_at = 0.0
         self.panel = QRectF()
         self.icons = {}
+        self.pos = 0.0             # 3D styles: where the view is (glides toward sel)
+        self.polys = []            # 3D styles: each card's outline on screen, front first (for the mouse)
+        self.shots = WindowShots.get()
+        self.shots.ready.connect(self.on_shot)
         self.command.connect(self.on_command, Qt.QueuedConnection)
         self.reveal_timer = QTimer(self)
         self.reveal_timer.setSingleShot(True)
@@ -12366,6 +12791,16 @@ class AltTabSwitcher(QWidget):
                 return True
         return False
 
+    def style(self):
+        return self.conf.get("alttab_style", "thumbs")
+
+    def is3d(self):
+        return self.style() in ALTTAB_3D
+
+    def on_shot(self, h):
+        if self.open and self.isVisible() and self.is3d() and any(it["hwnd"] == h for it in self.items):
+            self.update()
+
     # ── commands (Qt's thread)
     def on_command(self, cmd, arg):
         if cmd == "step":
@@ -12376,7 +12811,7 @@ class AltTabSwitcher(QWidget):
         elif not self.open:
             return
         elif cmd == "move":
-            cols = max(1, self.cols)
+            cols = 1 if self.is3d() else max(1, self.cols)
             delta = {VK_LEFT: -1, VK_RIGHT: 1, VK_UP: -cols, VK_DOWN: cols}[arg]
             self.select(self.sel + delta)
         elif cmd == "commit":
@@ -12413,6 +12848,8 @@ class AltTabSwitcher(QWidget):
         n = len(self.items)
         self.sel = (1 % n) if direction > 0 else n - 1
         self.open = True
+        if self.is3d():
+            self.shots.request(hwnds)                      # fresh pictures, arriving while the switcher opens
         self.reveal_timer.start(self.REVEAL_MS)
 
     def select(self, i):
@@ -12429,10 +12866,11 @@ class AltTabSwitcher(QWidget):
         self.setGeometry(scr.geometry())
         self.layout_cards()
         self.hl = None
+        self.pos = 0.0
         self.shown_at = time.monotonic()
         self.show()
         self.raise_()
-        if self.conf.get("alttab_style", "thumbs") == "thumbs":
+        if self.style() == "thumbs":
             me = int(self.winId())
             for it in self.items:
                 try:
@@ -12489,6 +12927,19 @@ class AltTabSwitcher(QWidget):
     def step(self):
         if not self.open or not self.cards:
             return
+        if self.is3d():
+            n = len(self.items)
+            diff = self.sel - self.pos
+            if self.style() != "coverflow":                # carousel and stack go round the shortest way
+                diff = (diff + n / 2) % n - n / 2
+            moving = abs(diff) > 0.002
+            self.pos = self.sel if not moving else self.pos + diff * 0.2
+            if self.style() != "coverflow":
+                self.pos %= n
+            self.update()
+            if not moving and self.appear() >= 1:
+                self.anim.stop()
+            return
         target = self.cards[self.sel]
         if self.hl is None:
             self.hl = QRectF(target)
@@ -12541,6 +12992,107 @@ class AltTabSwitcher(QWidget):
                 self.icons.pop(next(iter(self.icons)))
         return self.icons[key]
 
+    # ── 3D styles
+    def card_pose(self, i):
+        """(x, y, turn in degrees, scale, opacity, depth) of card i for the current style and view position."""
+        n = len(self.items)
+        W, H = self.width(), self.height()
+        cx, cy = W / 2, H * 0.46
+        style = self.style()
+        o = i - self.pos
+        if style != "coverflow":
+            o = (o + n / 2) % n - n / 2
+        if style == "coverflow":
+            a = clamp(o, -1, 1)
+            x = cx + a * W * 0.2 + (o - a) * W * 0.07
+            return x, cy, -a * 58, 1 - 0.2 * abs(a), clamp(1.25 - abs(o) * 0.16), -abs(o)
+        if style == "carousel":
+            step = min(math.radians(42), 2 * math.pi / max(n, 3))
+            th = o * step
+            z = math.cos(th)
+            depth = (z + 1) / 2
+            x = cx + W * 0.32 * math.sin(th)
+            y = cy - (1 - depth) * H * 0.17                # the far side of the ring sits higher up
+            return x, y, -math.degrees(th), 0.38 + 0.62 * depth ** 1.3, 0.2 + 0.8 * depth ** 1.5, z
+        if o < -0.5:                                       # flip stack: the far end of the cycle
+            o += n
+        if o < 0:                                          # flying out toward you as the stack moves on
+            f = -o * 2
+            return (cx - W * 0.1 - f * W * 0.12, cy + H * 0.06 + f * H * 0.04, -34, 1 + f * 0.25,
+                    clamp(1 - f), 1)
+        return (cx - W * 0.1 + o * W * 0.05, cy + H * 0.06 - o * H * 0.05, -34, 1 - o * 0.07,
+                clamp(1.1 - o * 0.14), -o)
+
+    def card_size(self, img):
+        h = self.height() * (0.4 if self.style() != "carousel" else 0.36)
+        aspect = clamp(img.width() / max(1, img.height()), 0.6, 2.2) if img is not None else 1.6
+        return h * aspect, h
+
+    def paint_3d(self, qp, k):
+        p = self.pal
+        poses = []
+        for i, it in enumerate(self.items):
+            x, y, turn, sc, op, depth = self.card_pose(i)
+            if op > 0.01:
+                poses.append((depth, i, x, y, turn, sc, op))
+        poses.sort()                                       # far cards first
+        self.polys = []
+        intro = 0.9 + 0.1 * k
+        for depth, i, x, y, turn, sc, op in poses:
+            it = self.items[i]
+            img = self.shots.get_shot(it["hwnd"])
+            w, h = self.card_size(img)
+            tr = QTransform()
+            c = QPointF(self.width() / 2, self.height() / 2)
+            tr.translate(c.x() + (x - c.x()) * intro, c.y() + (y - c.y()) * intro)
+            tr.rotate(turn, Qt.YAxis, 1600)
+            tr.scale(sc * intro, sc * intro)
+            rect = QRectF(-w / 2, -h / 2, w, h)
+            near = depth > -1.6
+            qp.save()
+            qp.setTransform(tr)
+            qp.setRenderHint(QPainter.SmoothPixmapTransform, near)
+            qp.setOpacity(op * k)
+            if img is not None:
+                qp.drawImage(rect, img)
+                if self.style() == "coverflow":            # a faint reflection on the floor
+                    qp.save()
+                    qp.setOpacity(op * k * 0.14)
+                    qp.translate(0, h)
+                    qp.scale(1, -1)
+                    qp.drawImage(QRectF(-w / 2, h * 0.05, w, h * 0.45), img,
+                                 QRectF(0, img.height() * 0.55, img.width(), img.height() * 0.45))
+                    qp.restore()
+            else:                                          # no picture yet (or minimized): its icon on a card
+                qp.setPen(Qt.NoPen)
+                qp.setBrush(_alpha(mix(p["background"], p["foreground"], 0.08), 0.95))
+                qp.drawRoundedRect(rect, 14, 14)
+                pm = self.icon(it, h * 0.3)
+                big = h * 0.3
+                qp.drawPixmap(QRectF(-big / 2, -big / 2 - h * 0.05, big, big), pm, QRectF(pm.rect()))
+            selected = i == self.sel
+            qp.setBrush(Qt.NoBrush)
+            qp.setPen(QPen(QColor(p["accent"]) if selected else _alpha(p["foreground"], 0.18),
+                           (3.0 if selected else 1.0) / max(0.3, sc)))
+            qp.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), 10, 10)
+            qp.restore()
+            self.polys.insert(0, (i, tr.map(QPolygonF(rect))))
+        it = self.items[self.sel]                         # the selected window's name, flat at the bottom
+        qp.setOpacity(k)
+        f = _font(12, True)
+        qp.setFont(f)
+        fm = QFontMetricsF(f)
+        title = fm.elidedText(it["title"], Qt.ElideRight, self.width() * 0.6)
+        tw = fm.horizontalAdvance(title) + 60
+        lr = QRectF(self.width() / 2 - tw / 2, self.height() * 0.86, tw, 40)
+        qp.setPen(QPen(_alpha(p["accent"], 0.4), 1))
+        qp.setBrush(_alpha(p["background"], 0.9))
+        qp.drawRoundedRect(lr, 20, 20)
+        pm = self.icon(it, 22)
+        qp.drawPixmap(QRectF(lr.left() + 14, lr.center().y() - 11, 22, 22), pm, QRectF(pm.rect()))
+        qp.setPen(QColor(p["foreground"]))
+        qp.drawText(lr.adjusted(44, 0, -14, 0), Qt.AlignVCenter | Qt.AlignLeft, title)
+
     def paintEvent(self, e):
         if not self.open or not self.cards:
             return
@@ -12548,8 +13100,12 @@ class AltTabSwitcher(QWidget):
         k = self.appear()
         qp = QPainter(self)
         qp.setRenderHint(QPainter.Antialiasing)
-        if self.conf.get("alttab_dim", True):
-            qp.fillRect(self.rect(), _alpha("#000000", 0.28 * k))
+        if self.conf.get("alttab_dim", True) or self.is3d():
+            qp.fillRect(self.rect(), _alpha("#000000", (0.45 if self.is3d() else 0.28) * k))
+        if self.is3d():
+            self.paint_3d(qp, k)
+            qp.end()
+            return
         qp.setOpacity(k)
         panel = self.transform(self.panel, k)
         qp.setPen(QPen(_alpha(p["accent"], 0.35), 1))
@@ -12592,6 +13148,11 @@ class AltTabSwitcher(QWidget):
 
     # ── mouse
     def card_at(self, pos):
+        if self.is3d():
+            for i, poly in self.polys:
+                if poly.containsPoint(pos, Qt.OddEvenFill):
+                    return i
+            return None
         for i, c in enumerate(self.cards):
             if c.contains(pos):
                 return i
@@ -12605,7 +13166,7 @@ class AltTabSwitcher(QWidget):
     def mousePressEvent(self, e):
         i = self.card_at(e.position())
         if i is None:
-            if not self.panel.contains(e.position()):
+            if self.is3d() or not self.panel.contains(e.position()):
                 self.finish()
             return
         self.sel = i
@@ -12746,55 +13307,120 @@ SAMPLE_DOCK = [{"name": n, "windows": w, "active": a, "pinned": p} for n, w, a, 
     ("Games", 0, False, True), ("Terminal", 1, False, False), ("Notes", 0, False, True))]
 
 
+def dock_edge(panel):
+    """Which screen edge the dock sits against: icons grow away from it."""
+    return "top" if panel.get("alignment", "").startswith("top") else "bottom"
+
+
+def dock_magnifies(panel):
+    return panel.get("dock_hover", "magnify") in ("magnify", "both") and panel["dock_magnify"] > 100
+
+
 def dock_metrics(panel):
     sz = max(24, panel["dock_icon"])
-    gap, pad = sz * 0.26, max(6.0, sz * 0.22)
-    head = sz * (max(100, panel["dock_magnify"]) / 100 - 1) + 26           # room for magnified icons and labels
+    gap = clamp(panel.get("dock_gap", 12), 0, 200)
+    pad = clamp(panel.get("padding", 10), 4, 40)
+    mag = max(100, panel["dock_magnify"]) / 100 if dock_magnifies(panel) else 1.0
+    lift = sz * 0.3 if panel.get("dock_hover") in ("lift", "both") else 0
+    head = sz * (mag - 1) + lift + (30 if panel.get("dock_labels", True) else 6) + 10   # room to grow into
     return sz, gap, pad, head
 
 
 def dock_layout(panel, n_items):
-    """Window-sized layout for a dock with n items (the bar sits at the bottom; icons grow up into the room above
-    it when magnified)."""
+    """Window-sized layout for a dock with n items: the bar sits against the screen edge, and icons grow into
+    the room on the other side when magnified."""
     sz, gap, pad, head = dock_metrics(panel)
     n = max(1, n_items)
     bar_w = 2 * pad + n * sz + (n - 1) * gap
-    extra = sz * (max(100, panel["dock_magnify"]) / 100 - 1) * 2.2              # magnification widens the bar
+    mag = max(100, panel["dock_magnify"]) / 100 if dock_magnifies(panel) else 1.0
+    extra = sz * (mag - 1) * 2.2                                          # magnification widens the bar
     W = bar_w + extra + 16
     bar_h = sz + 2 * pad + 6
-    lay = {"dock_bar": QRectF((W - bar_w) / 2, head, bar_w, bar_h),
+    top = 0 if dock_edge(panel) == "top" else head
+    lay = {"dock_bar": QRectF((W - bar_w) / 2, top, bar_w, bar_h),
            "dock_slots": [(W - bar_w) / 2 + pad + sz / 2 + i * (sz + gap) for i in range(n_items)]}
     return lay, QRectF(0, 0, W, head + bar_h)
 
 
+def dock_grow(panel, shown):
+    """An appearing/closing icon's size factor for the dock's entrance style (pop scales, the others don't)."""
+    if panel.get("entrance", "fade") == "pop" and panel.get("animations", True):
+        return ease_out_back(shown) if shown < 1 else 1.0
+    return 1.0
+
+
 def dock_positions(items, panel, width, mouse_x=None, mag_amt=0.0):
     """Animated geometry of the dock for one frame: [(center x, size)] per item and the bar's (left, width).
-    Items fade in/out by `shown` (their slot grows/shrinks so neighbours slide); near the mouse they magnify."""
+    An item's slot grows/shrinks with `shown` (so neighbours slide over as apps open and close); near the mouse
+    icons magnify."""
     sz, gap, pad, _ = dock_metrics(panel)
-    mag = max(100, panel["dock_magnify"]) / 100
-    base = []
-    x = 0.0
+    mag = max(100, panel["dock_magnify"]) / 100 if dock_magnifies(panel) else 1.0
+    base, x = [], 0.0
     for it in items:
         w = (sz + gap) * it.get("shown", 1.0)
         base.append(x + w / 2)
         x += w
-    total = x - gap * (items[-1].get("shown", 1.0) if items else 0) if items else 0
-    left0 = (width - total) / 2
-    sizes = []
+    total0 = x - gap * (items[-1].get("shown", 1.0) if items else 0)
+    left0 = (width - total0) / 2
+    sizes, slots = [], []
     for it, c in zip(items, base):
-        s = sz * it.get("shown", 1.0)
+        m = 1.0
         if mouse_x is not None and mag_amt > 0 and mag > 1:
             d = (mouse_x - (left0 + c)) / (sz * 1.6)
-            s *= 1 + (mag - 1) * math.exp(-d * d) * mag_amt
-        sizes.append(s)
-    widths = [s + gap * it.get("shown", 1.0) for s, it in zip(sizes, items)]
-    total = sum(widths) - (gap * items[-1].get("shown", 1.0) if items else 0)
+            m = 1 + (mag - 1) * math.exp(-d * d) * mag_amt
+        shown = it.get("shown", 1.0)
+        slots.append((sz * m + gap) * shown)
+        sizes.append(sz * m * dock_grow(panel, shown) if shown > 0 else 0.0)
+    total = sum(slots) - (gap * items[-1].get("shown", 1.0) if items else 0)
     left = (width - total) / 2
     out, x = [], left
-    for s, w in zip(sizes, widths):
-        out.append((x + s / 2, s))
+    for s, w, it in zip(sizes, slots, items):
+        out.append((x + (w - gap * it.get("shown", 1.0)) / 2, s))
         x += w
-    return out, (left - pad, total + 2 * pad)
+    return out, (left - pad, max(0.0, total) + 2 * pad)
+
+
+def _dock_tile(qp, r, style, p, ac):
+    if style == "none":
+        return
+    t = QRectF(r)
+    qp.setPen(Qt.NoPen if style != "outline" else QPen(_alpha(ac, 0.55), 1.2))
+    qp.setBrush(Qt.NoBrush if style == "outline" else _alpha(mix(p["surface"], p["foreground"], 0.08), 0.85))
+    if style == "circle":
+        qp.drawEllipse(t)
+    else:
+        qp.drawRoundedRect(t, t.width() * 0.26, t.width() * 0.26)
+
+
+def _dock_marker(qp, style, it, n, cx, y, size, p, ac, fg, anim, t):
+    if style == "none" or not n:
+        return
+    qp.setPen(Qt.NoPen)
+    active = it.get("active")
+    if style == "line":
+        w = size * (0.62 if active else 0.3)
+        qp.setBrush(QColor(ac) if active else _alpha(fg, 0.6))
+        qp.drawRoundedRect(QRectF(cx - w / 2, y - 1.5, w, 3), 1.5, 1.5)
+    elif style == "glow":
+        g = QRadialGradient(QPointF(cx, y), size * 0.62)
+        a = 0.5 if active else 0.2
+        if active and anim:
+            a += 0.08 * math.sin(t * 2.5)
+        g.setColorAt(0, _alpha(ac if active else fg, a))
+        g.setColorAt(0.6, _alpha(ac if active else fg, a * 0.45))
+        g.setColorAt(1, _alpha(ac if active else fg, 0.0))
+        qp.setBrush(QBrush(g))
+        qp.drawEllipse(QPointF(cx, y), size * 0.62, size * 0.62)
+    elif style == "auto" and active:
+        qp.setBrush(_alpha(ac, 0.35))
+        qp.drawRoundedRect(QRectF(cx - 11, y - 2.5, 22, 5), 2.5, 2.5)
+        qp.setBrush(QColor(ac))
+        qp.drawRoundedRect(QRectF(cx - 8, y - 1.5, 16, 3), 1.5, 1.5)
+    else:                                                                 # dots (one per window, up to 3)
+        qp.setBrush(QColor(ac) if active else _alpha(fg, 0.75))
+        k = min(3, n)
+        for j in range(k):
+            qp.drawEllipse(QPointF(cx + (j - (k - 1) / 2) * 6, y), 1.8, 1.8)
 
 
 def _paint_dock(qp, lay, panel, p, state, t, anim):
@@ -12809,59 +13435,79 @@ def _paint_dock(qp, lay, panel, p, state, t, anim):
     if pos is None:
         pos, _ = dock_positions(items, panel, W, d.get("mouse"), d.get("mag", 0.0))
     sz, gap, pad, _head = dock_metrics(panel)
+    top = dock_edge(panel) == "top"
+    away = 1 if top else -1                                              # direction icons grow in (screen y)
     hits = state.get("dock_hits")
     if hits is not None:
         hits.clear()
-    base_y = bar.bottom() - pad - 6
+    edge_y = bar.top() + pad + 3 if top else bar.bottom() - pad - 3     # icons' edge nearest the screen edge
+    marker_y = bar.top() + 7 if top else bar.bottom() - 7
     hover = d.get("hover")
+    hover_style = panel.get("dock_hover", "magnify")
+    entrance = panel.get("entrance", "fade") if anim else "none"
+    tiles = panel.get("dock_tiles", "none")
+    marker = panel.get("dock_indicator", "auto")
+    lift_amt = d.get("lift") or {}
+    if panel.get("dock_separator", True):                                # between pinned and open apps
+        for i in range(1, len(items)):
+            if items[i - 1].get("pinned") and not items[i].get("pinned") and i < len(pos):
+                x = (pos[i - 1][0] + pos[i - 1][1] / 2 + pos[i][0] - pos[i][1] / 2) / 2
+                k = min(items[i - 1].get("shown", 1.0), items[i].get("shown", 1.0))
+                qp.setPen(QPen(_alpha(fg, 0.22 * k), 1))
+                qp.drawLine(QPointF(x, bar.top() + pad), QPointF(x, bar.bottom() - pad))
+                break
     for i, (it, (cx, s)) in enumerate(zip(items, pos)):
         shown = it.get("shown", 1.0)
         if s < 1 or shown <= 0.01:
             continue
-        bounce = 0.0
-        if anim and it.get("launching"):
-            bounce = abs(math.sin(t * 7.5)) * sz * 0.32
+        rise = 0.0
+        if anim and panel.get("dock_bounce", True) and it.get("launching"):
+            rise = abs(math.sin(t * 7.5)) * sz * 0.32
         if anim and it.get("attention"):
-            bounce = max(bounce, abs(math.sin(t * 5.0)) * sz * 0.2)
-        r = QRectF(cx - s / 2, base_y - s - bounce, s, s)
+            rise = max(rise, abs(math.sin(t * 5.0)) * sz * 0.2)
+        if hover_style in ("lift", "both"):
+            rise += sz * 0.3 * lift_amt.get(i, 1.0 if hover == i else 0.0)
+        if entrance == "slide" and shown < 1:
+            rise -= (1 - ease_out(shown)) * sz * 0.9
+        y0 = edge_y + away * rise
+        r = QRectF(cx - s / 2, y0, s, s) if top else QRectF(cx - s / 2, y0 - s, s, s)
         qp.save()
-        qp.setOpacity(qp.opacity() * clamp(shown * 1.4))
+        qp.setOpacity(qp.opacity() * (clamp(shown * 1.4) if entrance != "none" else 1.0))
         if it.get("attention") and anim:
             qp.setPen(Qt.NoPen)
             qp.setBrush(_alpha(ac, 0.25 + 0.2 * math.sin(t * 5)))
             qp.drawRoundedRect(r.adjusted(-5, -5, 5, 5), s * 0.28, s * 0.28)
+        if hover_style == "glow" and hover == i:
+            g = QRadialGradient(r.center(), s * 0.85)
+            g.setColorAt(0, _alpha(ac, 0.45))
+            g.setColorAt(1, _alpha(ac, 0.0))
+            qp.setPen(Qt.NoPen)
+            qp.setBrush(QBrush(g))
+            qp.drawEllipse(r.center(), s * 0.85, s * 0.85)
+        _dock_tile(qp, r, tiles, p, ac)
+        n = it.get("windows", 0) if isinstance(it.get("windows"), int) else len(it.get("windows", []))
+        if marker == "glow":
+            _dock_marker(qp, marker, it, n, cx, r.center().y(), s, p, ac, fg, anim, t)
         pm = it.get("pixmap")
+        inner = r.adjusted(s * 0.15, s * 0.15, -s * 0.15, -s * 0.15) if tiles != "none" else r
         if pm is not None and not pm.isNull():
-            qp.drawPixmap(r, pm, QRectF(pm.rect()))
+            qp.drawPixmap(inner, pm, QRectF(pm.rect()))
         else:                                                             # no icon: a lettered tile
             col = QColor(mix(ac, p["ansi"][(sum(map(ord, it["name"])) % 6) + 1], 0.5))
             qp.setPen(Qt.NoPen)
             qp.setBrush(col)
-            qp.drawRoundedRect(r.adjusted(s * 0.06, s * 0.06, -s * 0.06, -s * 0.06), s * 0.24, s * 0.24)
+            qp.drawRoundedRect(inner.adjusted(s * 0.06, s * 0.06, -s * 0.06, -s * 0.06), s * 0.24, s * 0.24)
             qp.setPen(QColor(p["background"]))
             qp.setFont(_font(max(6.0, s * 0.3), True))
-            qp.drawText(r, Qt.AlignCenter, it["name"][:1].upper())
-        n = it.get("windows", 0) if isinstance(it.get("windows"), int) else len(it.get("windows", []))
-        if n:                                                             # running: dots, or a pill when active
-            y = bar.bottom() - 6
-            if it.get("active"):
-                qp.setPen(Qt.NoPen)
-                qp.setBrush(_alpha(ac, 0.35))
-                qp.drawRoundedRect(QRectF(cx - 11, y - 2.5, 22, 5), 2.5, 2.5)
-                qp.setBrush(QColor(ac))
-                qp.drawRoundedRect(QRectF(cx - 8, y - 1.5, 16, 3), 1.5, 1.5)
-            else:
-                qp.setPen(Qt.NoPen)
-                qp.setBrush(_alpha(fg, 0.75))
-                k = min(3, n)
-                for j in range(k):
-                    qp.drawEllipse(QPointF(cx + (j - (k - 1) / 2) * 6, y), 1.8, 1.8)
-        if hover == i and it.get("name"):                                 # name label above the icon
+            qp.drawText(inner, Qt.AlignCenter, it["name"][:1].upper())
+        if marker != "glow":
+            _dock_marker(qp, marker, it, n, cx, marker_y, s, p, ac, fg, anim, t)
+        if hover == i and it.get("name") and panel.get("dock_labels", True):
             qp.setFont(_font(9))
             fm = QFontMetricsF(qp.font())
             label = fm.elidedText(it.get("title") or it["name"], Qt.ElideRight, 260)
             w = fm.horizontalAdvance(label) + 18
-            lr = QRectF(cx - w / 2, r.top() - 30, w, 22)
+            lr = QRectF(cx - w / 2, r.bottom() + 8, w, 22) if top else QRectF(cx - w / 2, r.top() - 30, w, 22)
             qp.setPen(QPen(_alpha(ac, 0.4), 1))
             qp.setBrush(_alpha(p["background"], 0.92))
             qp.drawRoundedRect(lr, 8, 8)
@@ -12874,6 +13520,24 @@ def _paint_dock(qp, lay, panel, p, state, t, anim):
         qp.setPen(QColor(mu))
         qp.setFont(_font(9))
         qp.drawText(bar, Qt.AlignCenter, "Open apps show up here")
+
+
+def icon_source(path):
+    """The file whose icon to show for a pinned shortcut: the .lnk's target (no shortcut arrow), or the icon a
+    .url names (Steam and Epic games). Falls back to the shortcut itself."""
+    low = path.lower()
+    try:
+        if low.endswith(".lnk"):
+            target = QFileInfo(path).symLinkTarget()
+            if target and os.path.isfile(target):
+                return target
+        elif low.endswith(".url"):
+            icon = parse_url_file(path).get("IconFile", "")
+            if icon and os.path.isfile(icon):
+                return icon
+    except Exception:
+        pass
+    return path
 
 
 def pin_target(path):
@@ -12950,6 +13614,13 @@ class DockWindow(DesktopWindow):
         self.items, self.hits, self.pos = [], [], []
         self.mouse, self.mag, self.hover = None, 0.0, None
         self.hide_k, self.hovered = 0.0, False
+        self.left_at = time.monotonic()                  # when the mouse left (auto-hide waits a moment)
+        self.collapsed = False                           # hidden down to a thin strip at the screen edge
+        self.lift = {}                                    # per-icon lift under the mouse (animated)
+        self.shown_frame = None
+        self.press = None                                 # (item index, where) of a left press: click or drag
+        self.drag = None                                  # the key of the icon being dragged
+        self.smooth_x, self.unsettled, self.smooth_t = {}, False, time.monotonic()
         self.icons, self.launching = {}, {}
         self.width_items = 0
         self.taskbar_hidden = False
@@ -12960,6 +13631,9 @@ class DockWindow(DesktopWindow):
         self.watch = QTimer(self)                         # auto-hide: does a window touch the dock?
         self.watch.setInterval(300)
         self.watch.timeout.connect(self.check_overlap)
+        self.bar_watch = QTimer(self)                     # keep the Windows taskbar hidden (Explorer re-shows it)
+        self.bar_watch.setInterval(1000)
+        self.bar_watch.timeout.connect(lambda: self.taskbar_hidden and hide_taskbar_windows(True))
         if not self.check_reload():
             raise SystemExit(f"No panel with id {pid}")
         self.poll.start()
@@ -12971,11 +13645,15 @@ class DockWindow(DesktopWindow):
         if panel is None or panel["kind"] != "dock":
             return False
         self.panel = panel
-        self.watch.start() if panel["dock_autohide"] != "never" else self.watch.stop()
+        self.watch.start() if panel["dock_autohide"] == "windows" else self.watch.stop()
         if panel["dock_autohide"] == "never":
             self.hide_k = 0.0
+            self.expand()
         self.set_taskbar_hidden(panel["dock_hide_taskbar"])
+        self.icons.clear()
         self.rebuild()
+        self.place()                                       # position, offset and screen apply straight away
+        self.kick()
         return True
 
     # ── which apps
@@ -13001,6 +13679,11 @@ class DockWindow(DesktopWindow):
                                        "path": info["exe"], "windows": [], "pinned": False}
                 g["windows"].append(h)
                 g.setdefault("title", info["title"])
+        order = {k: i for i, k in enumerate(self.panel.get("dock_order") or [])}
+        if self.drag is not None:                          # mid-drag: keep the order being dragged into
+            order = {it["key"]: i for i, it in enumerate(self.items)}
+        keys = sorted(groups, key=lambda k: (order.get(k, len(order) + list(groups).index(k)),))
+        groups = {k: groups[k] for k in keys}
         old = {it["key"]: it for it in self.items}
         items = []
         for key, g in groups.items():
@@ -13030,7 +13713,7 @@ class DockWindow(DesktopWindow):
         pm = QPixmap()
         path = it.get("path") or ""
         if path and not key.startswith("win:"):
-            pm = QFileIconProvider().icon(QFileInfo(path)).pixmap(256, 256)
+            pm = QFileIconProvider().icon(QFileInfo(icon_source(path))).pixmap(256, 256)
         if pm.isNull() and it.get("windows") and IS_WINDOWS:
             img = Win32.get().icon_image(it["windows"][0])
             if img is not None:
@@ -13047,24 +13730,64 @@ class DockWindow(DesktopWindow):
         self.width_items = n
         self.place()
 
+    def area(self):
+        """The screen area the dock lines up in: above the Windows taskbar, or the whole screen once it's hidden."""
+        scr = screen_for(self.panel["screen"])
+        return QRectF(scr.geometry() if self.taskbar_hidden else scr.availableGeometry())
+
+    def home_rect(self):
+        lay, full = dock_layout(self.panel, self.width_items)
+        return align_rect(self.panel["alignment"], self.panel["gap_x"], self.panel["gap_y"], full.width(),
+                          full.height(), self.area()).toRect()
+
     def place(self):
         if not self.panel:
             return
-        scr = screen_for(self.panel["screen"])
-        lay, full = dock_layout(self.panel, self.width_items)
-        g = QRectF(scr.geometry())
-        r = align_rect(self.panel["alignment"], self.panel["gap_x"], self.panel["gap_y"], full.width(),
-                       full.height(), g)
-        self.setGeometry(r.toRect())
+        if self.collapsed:
+            self.collapse()
+            return
+        self.setGeometry(self.home_rect())
+        if IS_WINDOWS:
+            try:
+                self.shown_frame = Win32.get().frame(int(self.winId()))
+            except Exception:
+                self.shown_frame = None
+
+    # ── auto-hide
+    def collapse(self):
+        """Fully hidden: shrink to a 2 px strip on the screen edge that brings the dock back when touched."""
+        home, area = self.home_rect(), self.area()
+        if dock_edge(self.panel) == "top":
+            strip = QRect(home.left(), int(area.top()), home.width(), 2)
+        else:
+            strip = QRect(home.left(), int(area.bottom()) - 1, home.width(), 2)
+        self.collapsed = True
+        self.mouse, self.hover = None, None
+        self.setGeometry(strip)
+        self.update()
+
+    def expand(self):
+        if self.collapsed:
+            self.collapsed = False
+            self.setGeometry(self.home_rect())
+            self.update()
 
     # ── animation
+    def continuous(self):
+        p = self.panel
+        return bool(p and p["animations"] and (p["shimmer"] or p.get("pulse")))
+
     def step(self, dt):
-        busy = False
-        k = min(1.0, dt * 10)
+        p = self.panel
+        anim = bool(p and p["animations"])
+        dt *= max(0.25, (p or {}).get("anim_speed", 100) / 100)
+        busy = self.continuous()
+        k = min(1.0, dt * 10) if anim else 1.0
+        rate = 9 if (p or {}).get("entrance") != "none" else 1000
         for it in list(self.items):
             target = 0.0 if it["leaving"] else 1.0
             if it["shown"] != target:
-                it["shown"] += (target - it["shown"]) * min(1.0, dt * 9)
+                it["shown"] += (target - it["shown"]) * (min(1.0, dt * rate) if anim else 1.0)
                 if abs(it["shown"] - target) < 0.01:
                     it["shown"] = target
                 busy = True
@@ -13072,6 +13795,18 @@ class DockWindow(DesktopWindow):
                 self.items.remove(it)
                 self.fit_window()
             if it.get("launching") or it.get("attention"):
+                busy = True
+        for i in set(self.lift) | ({self.hover} if self.hover is not None else set()):
+            want = 1.0 if i == self.hover else 0.0
+            v = self.lift.get(i, 0.0)
+            v += (want - v) * k
+            if abs(v - want) < 0.01:
+                v = want
+            if v == 0.0:
+                self.lift.pop(i, None)
+            else:
+                self.lift[i] = v
+            if v != want:
                 busy = True
         want = 1.0 if self.mouse is not None else 0.0
         if self.mag != want:
@@ -13081,10 +13816,18 @@ class DockWindow(DesktopWindow):
             busy = True
         hidden = self.want_hidden()
         target = 1.0 if hidden else 0.0
+        if not hidden and self.collapsed:
+            self.expand()
         if self.hide_k != target:
-            self.hide_k += (target - self.hide_k) * min(1.0, dt * 8)
+            self.hide_k += (target - self.hide_k) * (min(1.0, dt * 8) if anim else 1.0)
             if abs(self.hide_k - target) < 0.01:
                 self.hide_k = target
+            busy = True
+        if self.hide_k == 1.0 and hidden and not self.collapsed:
+            self.collapse()
+        if not hidden and self.left_at and self.panel and self.panel["dock_autohide"] == "always":
+            busy = True                                    # counting down to hiding
+        if self.unsettled or self.drag is not None:
             busy = True
         for key, t0 in list(self.launching.items()):
             if time.monotonic() - t0 > 8:
@@ -13095,9 +13838,19 @@ class DockWindow(DesktopWindow):
 
     def want_hidden(self):
         mode = self.panel["dock_autohide"] if self.panel else "never"
-        if mode == "never" or self.hovered:
+        if mode == "never" or self.hovered or self.menu_open:
+            return False
+        if time.monotonic() < self.left_at + 0.6:          # a moment's grace after the mouse leaves
             return False
         return mode == "always" or getattr(self, "overlapped", False)
+
+    def reveal(self):
+        """The mouse touched the hidden dock's strip: show it, and give the mouse a moment to reach it."""
+        self.hovered = False
+        self.left_at = time.monotonic() + 0.8
+        self.kick()
+
+    menu_open = False
 
     def check_overlap(self):
         """Hide-when-a-window-touches-it: compare the foreground window with the dock."""
@@ -13106,7 +13859,7 @@ class DockWindow(DesktopWindow):
             fg = w.u.GetForegroundWindow()
             over = False
             if fg and w.pid(fg) != os.getpid() and not w.u.IsIconic(fg):
-                a, b = w.frame(fg), w.frame(int(self.winId()))
+                a, b = w.frame(fg), self.shown_frame
                 if a and b:
                     bar_top = b[3] - (b[3] - b[1]) * 0.45
                     over = a[0] < b[2] and a[2] > b[0] and a[3] > bar_top and a[1] < b[3]
@@ -13118,25 +13871,64 @@ class DockWindow(DesktopWindow):
             self.watch.stop()
 
     def frame_state(self):
-        W = self.width()
+        W = self.home_rect().width() if self.collapsed else self.width()
         mouse_x = self.mouse.x() if self.mouse is not None else None
-        self.pos, (bl, bw) = dock_positions(self.items, self.panel, W, mouse_x, self.mag)
+        pos, (bl, bw) = dock_positions(self.items, self.panel, W, mouse_x, self.mag)
+        now = time.monotonic()                             # icons glide to new places (reordering, dragging)
+        a = 1 - math.exp(-(now - self.smooth_t) * 16) if self.panel["animations"] else 1.0
+        self.smooth_t = now
+        self.unsettled = False
+        out = []
+        for it, (cx, size) in zip(self.items, pos):
+            key = it["key"]
+            if key == self.drag and mouse_x is not None:
+                x = mouse_x
+            elif key in self.smooth_x:
+                x = self.smooth_x[key] + (cx - self.smooth_x[key]) * a
+                if abs(x - cx) > 0.5:
+                    self.unsettled = True
+                else:
+                    x = cx
+            else:
+                x = cx
+            self.smooth_x[key] = x
+            out.append((x, size))
+        if len(self.smooth_x) > len(self.items) + 32:
+            live = {it["key"] for it in self.items}
+            self.smooth_x = {k: v for k, v in self.smooth_x.items() if k in live}
+        self.pos = out
         lay, full = dock_layout(self.panel, self.width_items)
         bar = QRectF(bl, full.height() - lay["dock_bar"].height(), bw, lay["dock_bar"].height())
         return {"items": self.items, "pos": self.pos, "bar": bar, "width": W, "hover": self.hover,
-                "mouse": mouse_x, "mag": self.mag}
+                "mouse": mouse_x, "mag": self.mag, "lift": self.lift}
 
     def paintEvent(self, e):
         if not self.panel:
             return
         qp = QPainter(self)
+        if self.collapsed:                                 # a nearly invisible strip still catches the mouse
+            qp.fillRect(QRectF(self.rect()), _alpha(self.shown_palette()["accent"], 0.04))
+            qp.end()
+            return
         st = {"t": time.monotonic() - self.born, "appear": self.appear(), "dock": self.frame_state(),
               "dock_hits": self.hits}
-        if self.hide_k > 0:
+        k = ease_in_out(self.hide_k)
+        if k > 0:                                          # hiding, in the panel's entrance style
+            style = self.panel.get("entrance", "fade")
             h = self.height()
-            qp.translate(0, (h - 3) * ease_in_out(self.hide_k))
-            if self.hide_k > 0.98:                         # a nearly invisible strip still catches the mouse
-                qp.fillRect(QRectF(0, 0, self.width(), 3), _alpha(self.shown_palette()["accent"], 0.03))
+            down = -1 if dock_edge(self.panel) == "top" else 1
+            if style == "fade":
+                qp.setOpacity(1 - k)
+                qp.translate(0, down * h * 0.25 * k)
+            elif style == "pop":
+                bar = st["dock"]["bar"]
+                c = QPointF(bar.center().x(), bar.top() if down < 0 else bar.bottom())
+                qp.setOpacity(1 - k * 0.9)
+                qp.translate(c)
+                qp.scale(1 - 0.5 * k, 1 - 0.5 * k)
+                qp.translate(-c)
+            else:
+                qp.translate(0, down * h * k)
         paint_panel(qp, QPointF(0, 0), self.panel, self.shown_palette(), st)
         qp.end()
 
@@ -13148,8 +13940,18 @@ class DockWindow(DesktopWindow):
         return None
 
     def mouseMoveEvent(self, e):
+        if self.collapsed:
+            self.reveal()
+            return
         self.mouse = e.position()
         self.hovered = True
+        self.left_at = 0.0
+        if self.press and (e.buttons() & Qt.LeftButton):
+            i, start = self.press
+            if self.drag is None and abs(e.position().x() - start.x()) > 6 and i < len(self.items):
+                self.drag = self.items[i]["key"]           # picked up: it follows the mouse
+            if self.drag is not None:
+                self.drag_to(e.position().x())
         h = self.item_at(e.position())
         if h != self.hover:
             self.hover = h
@@ -13157,11 +13959,18 @@ class DockWindow(DesktopWindow):
         self.update()
 
     def leaveEvent(self, e):
+        if self.collapsed:
+            return
         self.mouse, self.hover, self.hovered = None, None, False
+        self.left_at = time.monotonic()
         self.kick()
 
     def enterEvent(self, e):
+        if self.collapsed:
+            self.reveal()
+            return
         self.hovered = True
+        self.left_at = 0.0
         self.kick()
 
     def mousePressEvent(self, e):
@@ -13170,11 +13979,55 @@ class DockWindow(DesktopWindow):
             return
         it = self.items[i]
         if e.button() == Qt.LeftButton:
-            self.click(it)
+            self.press = (i, e.position())                 # a click on release, unless it becomes a drag
         elif e.button() == Qt.MiddleButton:
             self.launch(it)
         elif e.button() == Qt.RightButton:
             self.menu(it, e.globalPosition().toPoint())
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton or self.press is None:
+            return
+        i, _ = self.press
+        self.press = None
+        if self.drag is not None:
+            self.drag = None
+            self.save_order()
+            self.kick()
+        elif i < len(self.items):
+            self.click(self.items[i])
+
+    def drag_to(self, x):
+        """Move the dragged icon to the slot under the mouse; its neighbours slide over."""
+        idx = next((j for j, it in enumerate(self.items) if it["key"] == self.drag), None)
+        if idx is None:
+            self.drag = None
+            return
+        live = [(j, cx) for j, (it, (cx, _)) in enumerate(zip(self.items, self.pos))
+                if j != idx and not it["leaving"]]
+        target = sum(1 for _, cx in live if cx < x)
+        others = [it for j, it in enumerate(self.items) if j != idx]
+        slots = [j for j, it in enumerate(others) if not it["leaving"]]
+        insert = slots[target] if target < len(slots) else len(others)
+        if insert != idx:
+            it = self.items.pop(idx)
+            self.items.insert(insert, it)
+            self.hits.clear()
+        self.kick()
+        self.update()
+
+    def save_order(self):
+        """Remember the order you arranged (pinned apps keep it in their pin list too)."""
+        keys = [it["key"] for it in self.items if not it["leaving"]]
+        s = load_settings()
+        for x in s["panels"]:
+            if x.get("id") == self.item_id:
+                rest = [k for k in x.get("dock_order") or [] if k not in keys]
+                x["dock_order"] = keys + rest[:64]
+                pins = list(x.get("dock_pinned") or [])
+                rank = {k: i for i, k in enumerate(keys)}
+                x["dock_pinned"] = sorted(pins, key=lambda pth: rank.get(pin_target(pth), len(rank)))
+        save_settings(s)
 
     def click(self, it):
         w = Win32.get()
@@ -13219,9 +14072,22 @@ class DockWindow(DesktopWindow):
         if it.get("windows"):
             label = "Close window" if len(it["windows"]) == 1 else f"Close all {len(it['windows'])} windows"
             m.addAction(label).triggered.connect(lambda: [w.close(h) for h in it["windows"]])
-        m.addSeparator()
-        m.addAction("Dock settings…").triggered.connect(open_app)
-        m.exec(at)
+            m.addAction("End task").triggered.connect(lambda: self.end_task(it))
+        self.menu_open = True
+        try:
+            m.exec(at)
+        finally:
+            self.menu_open = False
+            self.left_at = time.monotonic()
+            self.kick()
+
+    def end_task(self, it):
+        """Force the app to quit, like the taskbar's End task (for apps that are stuck or ignore Close)."""
+        pids = {Win32.get().pid(h) for h in it.get("windows") or []} - {0, os.getpid()}
+        for pid in pids:
+            if not end_process(pid):
+                print(f"dock: couldn't end task {pid} (it may be running as administrator)", file=sys.stderr)
+        self.tracker and QTimer.singleShot(400, self.tracker.resync)
 
     def toggle_pin(self, it):
         s = load_settings()
@@ -13256,11 +14122,15 @@ class DockWindow(DesktopWindow):
             pass
 
     def set_taskbar_hidden(self, hide):
+        """Hide the Windows taskbar completely while the dock runs: auto-hide frees the space it reserves, and
+        hiding its windows stops it sliding up over the dock (kept hidden, as Explorer sometimes re-shows it)."""
         if not IS_WINDOWS or hide == self.taskbar_hidden:
             return
         try:
             set_taskbar_autohide(hide)
+            hide_taskbar_windows(hide)
             self.taskbar_hidden = hide
+            self.bar_watch.start() if hide else self.bar_watch.stop()
         except Exception as e:
             print(f"dock: couldn't change the taskbar ({e})", file=sys.stderr)
 
@@ -13268,6 +14138,7 @@ class DockWindow(DesktopWindow):
         if self.tracker:
             self.tracker.close()
         if self.taskbar_hidden:
+            hide_taskbar_windows(False)
             set_taskbar_autohide(False)
         DOCK_ICONS_FILE.unlink(missing_ok=True)
 
@@ -13295,6 +14166,37 @@ def set_taskbar_autohide(on):
     w.sh.SHAppBarMessage(10, w.ct.byref(abd))                               # ABM_SETSTATE
 
 
+def end_process(pid):
+    """Terminate a process outright (End task). True if it's gone."""
+    try:
+        import psutil
+        proc = psutil.Process(pid)
+        proc.kill()
+        proc.wait(2)
+        return True
+    except ImportError:
+        try:
+            os.kill(pid, signal.SIGTERM)                   # TerminateProcess on Windows
+            return True
+        except OSError:
+            return False
+    except Exception:
+        return False
+
+
+def hide_taskbar_windows(hide):
+    """Hide or show the Windows taskbar on every monitor (Start still opens with the Windows key)."""
+    w = Win32.get()
+    for cls in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        h = None
+        while True:
+            h = w.u.FindWindowExW(None, h, cls, None)
+            if not h:
+                break
+            if bool(w.u.IsWindowVisible(h)) == hide:
+                w.u.ShowWindow(h, 0 if hide else 5)                         # SW_HIDE / SW_SHOW
+
+
 def restore_taskbar_if_orphaned():
     """Put the taskbar back if a dock that hid it was killed."""
     if not IS_WINDOWS or not TASKBAR_STATE_FILE.exists():
@@ -13305,6 +14207,7 @@ def restore_taskbar_if_orphaned():
     if not any(x.get("kind") == "dock" and x.get("dock_hide_taskbar") and x.get("id") in running
                for x in s.get("panels", [])):
         try:
+            hide_taskbar_windows(False)
             set_taskbar_autohide(False)
         except Exception as e:
             print(f"couldn't restore the taskbar: {e}", file=sys.stderr)
@@ -13372,11 +14275,11 @@ class EffectPreview(QWidget):
         if self.effect == "off":
             frames = [(None, src, 255)]
         elif k < 0.3:
-            frames = fx_frame(self.effect, src, dst, k / 0.3)
+            frames = fx_frame(self.effect, src, dst, k / 0.3, rows=lamp_rows(src))
         elif k < 0.45:
             frames = []
         elif k < 0.75:
-            frames = fx_frame(self.effect, src, dst, 1 - (k - 0.45) / 0.3)
+            frames = fx_frame(self.effect, src, dst, 1 - (k - 0.45) / 0.3, rows=lamp_rows(src))
         else:
             frames = [(None, src, 255)]
         for band, rect, op in frames:
@@ -13435,7 +14338,7 @@ class EffectsTab(QWidget):
         f.addRow("", cb)
         self.inputs["alttab"] = cb
         box = QComboBox()
-        for data, text in (("thumbs", "Live previews of each window"), ("icons", "Icons only (compact)")):
+        for data, text in ALTTAB_STYLES:
             box.addItem(text, data)
         box.currentIndexChanged.connect(lambda i, b=box: self.set("alttab_style", b.itemData(i)))
         f.addRow("Show", box)
@@ -13780,15 +14683,18 @@ def run_selftest(report_path=None):
                     pump(0.9)
                     minimized = fx.counts["minimize"]
                     iconic = bool(w.u.IsIconic(ha))
+                    waiting = ha in fx.prehidden and bool(w.ex_style(ha) & 0x00080000)
+                    snap = fx.snapshots.get(ha)
                     w.u.ShowWindow(ha, 9)
                     pump(0.9)
                     restored = fx.counts["restore"]
                     left_hidden = [h for h in found.values() if w.ex_style(h) & 0x00080000]
                     res = {"open": opened, "minimize": minimized, "restore": restored, "iconic": iconic,
-                           "still_animating": len(fx.anims), "left_hidden": left_hidden,
-                           "native_animation_was": fx.native_anim}
+                           "drawn": dict(fx.stats), "snapshot": snap.size().toTuple() if snap else None,
+                           "hidden_while_minimized": waiting, "still_animating": len(fx.anims),
+                           "left_hidden": left_hidden, "native_animation_was": fx.native_anim}
                     if opened < 2 or minimized < 1 or restored < 1 or not iconic or fx.anims or left_hidden \
-                            or fx.hidden:
+                            or fx.hidden or fx.stats["painted"] < 2 or fx.stats["from_snapshot"] < 1 or not waiting:
                         raise RuntimeError(res)
                     return res
                 finally:
@@ -13828,6 +14734,28 @@ def run_selftest(report_path=None):
                     pump(0.5)
                     res["quick_tap_to"] = w.title(w.u.GetForegroundWindow())
                     if w.u.GetForegroundWindow() != found["TF switch A"]:
+                        raise RuntimeError(res)
+                    shots = WindowShots.get()                       # pictures for the 3D styles
+                    shots.request(list(found.values()))
+                    end = time.monotonic() + 3
+                    while time.monotonic() < end and not all(shots.get_shot(h) for h in found.values()):
+                        pump(0.1)
+                    pics = {t: (shots.get_shot(h).size().toTuple() if shots.get_shot(h) else None)
+                            for t, h in found.items()}
+                    res["3d_pictures"] = pics
+                    if not all(pics.values()):
+                        raise RuntimeError(res)
+                    sw.conf["alttab_style"] = "coverflow"
+                    w.activate(found["TF switch A"])
+                    pump(0.3)
+                    kb(VK_MENU, 0, 0, 0)
+                    kb(VK_TAB, 0, 0, 0)
+                    kb(VK_TAB, 0, 2, 0)
+                    pump(0.5)
+                    res["3d_cards"] = len(sw.polys)
+                    kb(VK_MENU, 0, 2, 0)
+                    pump(0.4)
+                    if res["3d_cards"] < 2 or w.u.GetForegroundWindow() != found["TF switch B"]:
                         raise RuntimeError(res)
                     return res
                 finally:

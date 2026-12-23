@@ -81,6 +81,20 @@ class FakeU:
     def GetSystemMetrics(self, i):
         return {76: 0, 77: 0, 78: 1920, 79: 1080}[i]
 
+    def IsZoomed(self, h):
+        return False
+
+    def SetWindowPos(self, *a):
+        return True
+
+
+class FakeDwm:
+    def __init__(self):
+        self.flushes = 0
+
+    def DwmFlush(self):
+        self.flushes += 1
+
 
 class FakeWin32:
     def __init__(self):
@@ -88,6 +102,8 @@ class FakeWin32:
         self.fg = None
         self.held = set()
         self.u = FakeU(self)
+        self.d = FakeDwm()
+        self.snap_ok = True
         self.activated, self.closed, self.alpha, self.anim = [], [], {}, True
         self.masked = 0
 
@@ -157,6 +173,20 @@ class FakeWin32:
     def icon_image(self, h):
         return None
 
+    def _picture(self, rect):
+        from PySide6.QtGui import QColor, QImage
+        if not self.snap_ok:
+            return None
+        img = QImage(int(rect[2] - rect[0]), int(rect[3] - rect[1]), QImage.Format_ARGB32_Premultiplied)
+        img.fill(QColor("#5e81ac"))
+        return img
+
+    def capture(self, rect):
+        return self._picture(rect)
+
+    def print_window(self, h, rect=None):
+        return self._picture(rect or self.windows[h]["rect"])
+
 
 @pytest.fixture
 def fakewin(tf, monkeypatch, home):
@@ -216,16 +246,25 @@ def test_effects_engine_minimize_restore_open(tf, fakewin, qapp):
     cb = fw.events["cb"]
     fw.minimize(1)
     cb(tf.EVENT_SYSTEM_MINIMIZESTART, 1)
-    assert 1 in fx.anims and fx.counts["minimize"] == 1
-    assert len(fx.anims[1].thumbs) == tf.lamp_n((100, 100, 900, 700))
+    anim = fx.anims[1]
+    assert anim.mode == "thumb" and len(anim.thumbs) == 1      # covers the gap at once with one live preview
+    run_for(qapp, 0.2, lambda: anim.mode == "painted")
+    assert anim.mode == "painted" and not anim.thumbs and anim.canvas is not None   # then draws a snapshot
+    assert fw.d.flushes >= 1
+    anim.canvas.grab()                                         # paints the warped snapshot without errors
     run_for(qapp, 2, lambda: not fx.anims)
-    assert not fx.anims and all(getattr(t, "closed", False) for t in fw.Thumb.made)
+    assert not fx.anims and fx.stats["painted"] == 1 and fx.counts["minimize"] == 1
+    assert fw.alpha == {1: 0} and 1 in fx.prehidden            # kept see-through while minimized...
+    assert 1 in fx.snapshots
+    saved = json.loads(tf.FX_HIDDEN_FILE.read_text())          # ...and remembered in case we're killed
+    assert saved["windows"][0][0] == 1 and saved["pid"] > 0
     fw.windows[1]["iconic"] = False
-    cb(tf.EVENT_SYSTEM_MINIMIZEEND, 1)                         # restore: hide the real window, play it backwards
-    assert fw.alpha == {1: 0} and 1 in fx.hidden
-    assert json.loads(tf.FX_HIDDEN_FILE.read_text())[0][0] == 1  # remembered in case we're killed
+    cb(tf.EVENT_SYSTEM_MINIMIZEEND, 1)                         # restore plays from the snapshot straight away
+    assert fx.anims[1].mode == "painted" and fx.stats["from_snapshot"] == 1
+    assert fw.alpha == {1: 0}                                  # still hidden: no flash of the whole window
     run_for(qapp, 2, lambda: not fx.anims)
-    assert fw.alpha == {} and not fx.hidden and not tf.FX_HIDDEN_FILE.exists()
+    assert fw.alpha == {} and not fx.hidden and not fx.prehidden and not tf.FX_HIDDEN_FILE.exists()
+    assert fx.stats["painted"] == 2
     fw.add(2, "New app", pid=200)
     cb(tf.EVENT_OBJECT_SHOW, 2)                                # a new window pops in
     assert fx.counts["open"] == 1 and 2 in fx.anims
@@ -233,6 +272,59 @@ def test_effects_engine_minimize_restore_open(tf, fakewin, qapp):
     assert 2 not in fx.anims and 2 not in fx.hidden
     fx.shutdown()
     assert fw.anim is True and fw.events.get("closed")
+
+
+def test_lamp_falls_back_to_slices_without_a_snapshot(tf, fakewin, qapp):
+    fw = fakewin
+    fw.add(1, "Protected video")
+    fw.snap_ok = False
+    fx = tf.WindowFx(dict(tf.FX_DEFAULTS, enabled=True, minimize="lamp", speed=300))
+    fw.minimize(1)
+    fw.events["cb"](tf.EVENT_SYSTEM_MINIMIZESTART, 1)
+    anim = fx.anims[1]
+    run_for(qapp, 0.2, lambda: anim.mode != "thumb")
+    assert anim.mode == "slices" and len(anim.thumbs) == tf.lamp_n((100, 100, 900, 700))
+    run_for(qapp, 2, lambda: not fx.anims)
+    assert fx.stats["slices"] == 1 and all(getattr(t, "closed", False) for t in fw.Thumb.made)
+    fx.shutdown()
+    assert fw.alpha == {}                                      # nothing left see-through
+
+
+def test_minimized_windows_shown_again_when_effects_stop(tf, fakewin, qapp):
+    fw = fakewin
+    fw.add(1, "Editor")
+    fx = tf.WindowFx(dict(tf.FX_DEFAULTS, enabled=True, minimize="fade", speed=400))
+    fw.minimize(1)
+    fw.events["cb"](tf.EVENT_SYSTEM_MINIMIZESTART, 1)
+    run_for(qapp, 2, lambda: not fx.anims)
+    assert fw.alpha == {1: 0}
+    fx.configure(dict(tf.FX_DEFAULTS, minimize="fade", restore=False))   # restore effect switched off
+    assert fw.alpha == {}
+    fw.events["cb"](tf.EVENT_SYSTEM_MINIMIZESTART, 1)
+    run_for(qapp, 2, lambda: not fx.anims)
+    assert fw.alpha == {}                                      # not kept hidden without a restore effect
+    fx.shutdown()
+
+
+def test_orphaned_windows_recovered_by_panels(tf, fakewin, monkeypatch):
+    fw = fakewin
+    fw.add(5, "Left invisible")
+    fw.alpha[5] = 0
+    monkeypatch.setattr(tf, "IS_WINDOWS", True)
+    tf.FX_HIDDEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tf.FX_HIDDEN_FILE.write_text(json.dumps({"pid": tf.os.getpid(), "windows": [[5, ["plain"]]]}))
+    assert tf.recover_fx_orphans() == 0 and fw.alpha == {5: 0}      # its effects process is still running
+    tf.FX_HIDDEN_FILE.write_text(json.dumps({"pid": 2 ** 22 + 12345, "windows": [[5, ["plain"]]]}))
+    assert tf.recover_fx_orphans() == 1 and fw.alpha == {}          # it died: shown again
+
+
+def test_blank_snapshots_are_rejected(tf):
+    from PySide6.QtGui import QColor, QImage
+    img = QImage(200, 100, QImage.Format_RGB32)
+    img.fill(QColor("#000000"))
+    assert tf.blank_image(img)
+    img.fill(QColor("#ffffff"))
+    assert not tf.blank_image(img)                             # a plain white window is a real picture
 
 
 def test_effects_skip_windows_they_cannot_hide(tf, fakewin):
@@ -519,3 +611,262 @@ def test_pdh_counter_needs_windows(tf):
         pytest.skip("covered by the self-test")
     with pytest.raises(Exception):
         tf.PdhCounter(tf.GPU_COUNTER)
+
+
+@pytest.fixture
+def dock(tf, fakewin, home, qapp, monkeypatch):
+    fw = fakewin
+    monkeypatch.setattr(tf, "PANEL_KINDS", tf.PANEL_KINDS + [("dock", "Dock")])
+    monkeypatch.setattr(tf, "IS_WINDOWS", True)
+    calls = []
+    monkeypatch.setattr(tf, "set_taskbar_autohide", lambda on: calls.append(("autohide", on)))
+    monkeypatch.setattr(tf, "hide_taskbar_windows", lambda hide: calls.append(("hide", hide)))
+    fw.add(1, "Song", exe="C:\\Apps\\music.exe", pid=1)
+    s = tf.load_settings()
+    panel = dict(tf.panel_template("dock"), anim_speed=300)
+    s["panels"] = [panel]
+    tf.save_settings(s)
+    d = tf.DockWindow(panel["id"])
+    d.calls = calls
+
+    def change(**kw):
+        s = tf.load_settings()
+        s["panels"][0].update(kw)
+        tf.save_settings(s)
+        d.settings = tf.load_settings()
+        d.reload()
+    d.change = change
+    yield d
+    d.shutdown()
+    d.close()
+
+
+def test_dock_placement_applies_while_running(tf, dock):
+    before = dock.geometry()
+    dock.change(gap_y=120)
+    assert dock.geometry().bottom() == before.bottom() - 114             # moved up, no restart needed
+    dock.change(alignment="bottom_left", gap_x=30)
+    assert dock.geometry().left() == int(dock.area().left()) + 30
+    dock.change(alignment="top_middle", gap_y=10)
+    assert dock.geometry().top() == int(dock.area().top()) + 10
+    lay, _ = tf.dock_layout(dock.panel, 2)
+    assert lay["dock_bar"].top() == 0                                      # bar against the top edge
+
+
+def test_dock_autohides_when_the_mouse_leaves_and_comes_back(tf, dock, qapp):
+    dock.change(dock_autohide="always")
+    dock.show()
+    dock.enterEvent(None)
+    run_for(qapp, 0.3)
+    assert not dock.collapsed and dock.hide_k == 0.0
+    dock.leaveEvent(None)
+    run_for(qapp, 0.3)
+    assert not dock.collapsed                                              # waits a moment first
+    run_for(qapp, 2.5, lambda: dock.collapsed)
+    assert dock.collapsed and dock.geometry().height() == 2                # a strip on the screen edge
+    assert dock.geometry().bottom() == int(dock.area().bottom())
+    dock.enterEvent(None)                                                  # touch the edge: it comes back
+    run_for(qapp, 1.0, lambda: dock.hide_k == 0.0)
+    assert not dock.collapsed and dock.hide_k == 0.0 and dock.geometry().height() > 40
+    dock.enterEvent(None)
+    dock.leaveEvent(None)
+    run_for(qapp, 2.5, lambda: dock.collapsed)
+    assert dock.collapsed
+    dock.change(dock_autohide="never")
+    assert not dock.collapsed and dock.hide_k == 0.0
+
+
+def test_dock_hides_the_windows_taskbar_completely(tf, dock):
+    dock.change(dock_hide_taskbar=True)
+    assert ("autohide", True) in dock.calls and ("hide", True) in dock.calls
+    assert dock.bar_watch.isActive()                                       # kept hidden
+    dock.change(dock_hide_taskbar=False)
+    assert dock.calls[-2:] == [("autohide", False), ("hide", False)] or ("hide", False) in dock.calls
+    assert not dock.bar_watch.isActive()
+
+
+def test_dock_motion_settings_are_used(tf, dock, qapp):
+    dock.change(pulse=True)
+    assert dock.continuous()                                               # keeps drawing for the breathing glow
+    dock.change(pulse=False, animations=False)
+    assert not dock.continuous()
+    dock.items[0]["shown"] = 0.0
+    dock.step(0.016)
+    assert dock.items[0]["shown"] == 1.0                                   # animations off: instant
+    dock.change(animations=True, entrance="pop")
+    assert tf.dock_grow(dock.panel, 0.3) < 1 and tf.dock_grow(dict(dock.panel, entrance="fade"), 0.3) == 1
+
+
+@pytest.mark.parametrize("opts", [
+    dict(dock_labels=False), dict(dock_indicator="line"), dict(dock_indicator="glow"), dict(dock_indicator="none"),
+    dict(dock_tiles="rounded"), dict(dock_tiles="circle"), dict(dock_tiles="outline"), dict(dock_hover="lift"),
+    dict(dock_hover="both"), dict(dock_hover="glow"), dict(dock_hover="none"), dict(alignment="top_middle"),
+    dict(entrance="slide"), dict(dock_separator=False, dock_gap=30)])
+def test_dock_styles_paint(tf, opts):
+    from PySide6.QtGui import QImage, QPainter
+    panel = dict(tf.panel_template("dock"), **opts)
+    items = [dict(x, shown=0.6 if i == 2 else 1.0, windows=list(range(x["windows"])), pinned=i < 2)
+             for i, x in enumerate(tf.SAMPLE_DOCK)]
+    lay, full = tf.dock_layout(panel, len(items))
+    pos, (bl, bw) = tf.dock_positions(items, panel, full.width(), mouse_x=150, mag_amt=1.0)
+    if panel["dock_hover"] in ("lift", "none", "glow"):
+        assert all(abs(s - panel["dock_icon"] * tf.dock_grow(panel, it["shown"])) < 1e-6
+                   for (_, s), it in zip(pos, items))                     # no magnifying
+    bar = QRectF(bl, lay["dock_bar"].top(), bw, lay["dock_bar"].height())
+    img = QImage(int(full.width()), int(full.height()), QImage.Format_ARGB32)
+    img.fill(0)
+    qp = QPainter(img)
+    hits = []
+    tf.paint_panel(qp, QPointF(0, 0), panel, tf.PRESETS["Nord"],
+                   {"t": 1.0, "dock": {"items": items, "pos": pos, "bar": bar, "width": full.width(), "hover": 1,
+                                       "lift": {1: 1.0}}, "dock_hits": hits})
+    qp.end()
+    assert len(hits) == len(items)
+
+
+def test_dock_settings_hide_rows_that_mean_nothing(tf, home, qapp, monkeypatch):
+    monkeypatch.setattr(tf, "PANEL_KINDS", tf.PANEL_KINDS + [("dock", "Dock")])
+    w = tf.MainWindow()
+    try:
+        tab = w.panels_tab if hasattr(w, "panels_tab") else next(
+            x for x in w.findChildren(tf.PanelsTab))
+        tab.items.append(tf.panel_template("dock"))
+        tab.select(len(tab.items) - 1)
+        assert not tab.style_forms["width"].isRowVisible(tab.inputs["width"])
+        assert not tab.style_forms["hover_fade"].isRowVisible(tab.inputs["hover_fade"])
+        assert tab.content_form.isRowVisible(tab.inputs["dock_labels"])
+        tab.items.append(tf.panel_template("clock"))
+        tab.select(len(tab.items) - 1)
+        assert tab.style_forms["width"].isRowVisible(tab.inputs["width"])
+    finally:
+        w.close()
+
+
+def test_pinned_icons_skip_the_shortcut_arrow(tf, home):
+    ico = home / "game.ico"
+    ico.write_bytes(b"\0")
+    url = home / "Game.url"
+    url.write_text(f"[InternetShortcut]\nURL=steam://rungameid/1\nIconFile={ico}\nIconIndex=0\n")
+    assert tf.icon_source(str(url)) == str(ico)
+    assert tf.icon_source(str(home / "missing.lnk")) == str(home / "missing.lnk")
+
+
+@pytest.mark.parametrize("style", ["coverflow", "carousel", "flip"])
+def test_alt_tab_3d_styles(tf, fakewin, qapp, monkeypatch, style):
+    from PySide6.QtGui import QColor, QImage
+    fw = fakewin
+    monkeypatch.setattr(tf.WindowShots, "work", lambda self: None)
+    monkeypatch.setattr(tf.WindowShots, "_inst", None)
+    for h, t in ((10, "Editor"), (11, "Browser"), (12, "Music"), (13, "Chat")):
+        fw.add(h, t, pid=h)
+    fw.fg = 10
+    sw = tf.AltTabSwitcher(dict(tf.FX_DEFAULTS, enabled=True, alttab_style=style), tf.PRESETS["Nord"])
+    try:
+        img = QImage(800, 500, QImage.Format_ARGB32_Premultiplied)
+        img.fill(QColor("#5e81ac"))
+        sw.shots.put(11, img)
+        assert sw.shots.get_shot(11).width() == tf.WindowShots.MAX_W        # kept small
+        keys(sw, (tf.VK_TAB, True, 0x20))
+        run_for(qapp, 0.4, lambda: sw.isVisible())
+        assert sw.isVisible() and not sw.thumbs                                # drawn, not live previews
+        assert set(sw.shots.pending) >= {10, 11, 12, 13}                       # fresh pictures asked for
+        run_for(qapp, 1.0, lambda: not sw.anim.isActive())
+        assert abs(sw.pos - sw.sel) < 0.01                                     # the view glided to the selection
+        sw.grab()
+        assert len(sw.polys) == 4
+        front = sw.polys[0]
+        assert front[0] == sw.sel                                              # the selected card is in front
+        c = front[1].boundingRect().center()
+        assert sw.card_at(c) == sw.sel
+        keys(sw, (tf.VK_RIGHT, True, 0x20))
+        run_for(qapp, 0.05)
+        assert sw.sel == 2
+        if style != "coverflow":                                               # round the ring the short way
+            sw.select(0)
+            run_for(qapp, 1.0, lambda: not sw.anim.isActive())
+            assert sw.pos < 0.01 or sw.pos > 3.99
+        keys(sw, (tf.VK_LMENU, False, 0))
+        run_for(qapp, 0.05)
+        assert not sw.isVisible()
+    finally:
+        sw.shutdown()
+
+
+def test_window_pictures_store(tf, fakewin, monkeypatch, qapp):
+    from PySide6.QtGui import QImage
+    monkeypatch.setattr(tf.WindowShots, "_inst", None)
+    shots = tf.WindowShots.get()
+    fakewin.add(5, "Notes")
+    got = []
+    shots.ready.connect(got.append)
+    shots.request([5])
+    run_for(qapp, 1.0, lambda: shots.get_shot(5) is not None)
+    assert shots.get_shot(5) is not None
+    run_for(qapp, 0.1)
+    assert 5 in got
+    for h in range(100, 100 + tf.WindowShots.KEEP + 5):
+        shots.put(h, QImage(10, 10, QImage.Format_RGB32))
+    assert len(shots.imgs) == tf.WindowShots.KEEP
+    shots.forget(5)
+    assert shots.get_shot(5) is None
+
+
+def test_dock_end_task(tf, dock, monkeypatch):
+    ended = []
+    monkeypatch.setattr(tf, "end_process", lambda pid: ended.append(pid) or True)
+    it = next(x for x in dock.items if x["windows"])
+    dock.end_task(it)
+    assert ended == [1]
+
+
+def test_dock_drag_and_drop_reorders(tf, fakewin, home, qapp, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QMouseEvent
+    fw = fakewin
+    monkeypatch.setattr(tf, "PANEL_KINDS", tf.PANEL_KINDS + [("dock", "Dock")])
+    monkeypatch.setattr(tf, "IS_WINDOWS", True)
+    monkeypatch.setattr(tf, "set_taskbar_autohide", lambda on: None)
+    pins = [str(home / f"{n}.exe") for n in ("Alpha", "Beta", "Gamma")]
+    fw.add(1, "Song", exe="C:\\Apps\\music.exe", pid=1)
+    s = tf.load_settings()
+    panel = dict(tf.panel_template("dock"), dock_pinned=pins, animations=False)
+    s["panels"] = [panel]
+    tf.save_settings(s)
+    d = tf.DockWindow(panel["id"])
+    try:
+        d.show()
+        for it in d.items:                                         # settled, as after the opening animation
+            it["shown"] = 1.0
+        run_for(qapp, 0.2)
+        d.grab()
+        assert [it["name"] for it in d.items] == ["Alpha", "Beta", "Gamma", "Music"]
+        assert len(d.hits) == 4
+        y = d.frame_state()["bar"].center().y()
+        x0, x_end = d.pos[0][0], d.pos[3][0] + 30
+        assert d.item_at(QPointF(x0, y)) == 0
+
+        def ev(kind, x, buttons):
+            return QMouseEvent(kind, QPointF(x, y), QPointF(x, y), Qt.LeftButton, buttons, Qt.NoModifier)
+        d.mousePressEvent(ev(QEvent.MouseButtonPress, x0, Qt.LeftButton))
+        assert not fw.activated                                    # no click yet: might be a drag
+        for x in range(int(x0), int(x_end), 12):
+            d.mouseMoveEvent(ev(QEvent.MouseMove, x, Qt.LeftButton))
+            d.grab()
+        assert d.drag is not None
+        d.mouseReleaseEvent(ev(QEvent.MouseButtonRelease, x_end, Qt.NoButton))
+        assert [it["name"] for it in d.items] == ["Beta", "Gamma", "Music", "Alpha"]
+        saved = tf.load_settings()["panels"][0]
+        assert [tf.QFileInfo(p).completeBaseName() for p in saved["dock_pinned"]] == ["Beta", "Gamma", "Alpha"]
+        assert saved["dock_order"][:4] == [it["key"] for it in d.items]
+        assert not fw.activated                                    # a drag isn't a click
+        d.settings = tf.load_settings()
+        d.reload()
+        d.rebuild()
+        assert [it["name"] for it in d.items] == ["Beta", "Gamma", "Music", "Alpha"]   # order kept
+        x = d.pos[2][0]                                            # a plain click still works
+        d.mousePressEvent(ev(QEvent.MouseButtonPress, x, Qt.LeftButton))
+        d.mouseReleaseEvent(ev(QEvent.MouseButtonRelease, x, Qt.NoButton))
+        assert fw.activated == [1]
+    finally:
+        d.shutdown()
+        d.close()
