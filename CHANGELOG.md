@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.1] - 2026-12-22
+
+### Changed
+- **Alt+Tab:** moving the mouse over a window no longer selects it. Click a window to switch to it.
+
 ## [3.0.0] - 2026-12-22
 
 ### Added (Windows)

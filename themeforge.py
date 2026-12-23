@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox,
                                QScrollArea, QSpinBox, QSplitter, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 # GitHub "owner/repo" the auto-updater checks for new releases
 GITHUB_REPO = "LibexiL/ThemeForge"
 IS_WINDOWS = sys.platform == "win32"
@@ -12732,7 +12732,6 @@ class AltTabSwitcher(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setWindowTitle("themeforge-alttab")
-        self.setMouseTracking(True)
         self.w = Win32.get()
         self.conf, self.pal = dict(FX_DEFAULTS, **(conf or {})), pal
         self.items, self.sel, self.cards, self.thumbs = [], 0, [], {}
@@ -13158,12 +13157,7 @@ class AltTabSwitcher(QWidget):
                 return i
         return None
 
-    def mouseMoveEvent(self, e):
-        i = self.card_at(e.position())
-        if i is not None and i != self.sel:
-            self.select(i)
-
-    def mousePressEvent(self, e):
+    def mousePressEvent(self, e):                       # only a click picks a window (hovering does nothing)
         i = self.card_at(e.position())
         if i is None:
             if self.is3d() or not self.panel.contains(e.position()):

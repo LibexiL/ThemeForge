@@ -1,5 +1,5 @@
 Name:           themeforge
-Version:        3.0.0
+Version:        3.0.1
 Release:        1%{?dist}
 Summary:        One palette for kitty, cava, KDE Plasma, widgets, panels and visualizers
 
@@ -51,6 +51,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/themeforge.desktop
 %{_datadir}/applications/themeforge.desktop
 
 %changelog
+* Tue Dec 22 2026 LibexiL <LibexiL@users.noreply.github.com> - 3.0.1-1
+- Alt+Tab: windows are picked by clicking, not by hovering
+
 * Tue Dec 22 2026 LibexiL <LibexiL@users.noreply.github.com> - 3.0.0-1
 - Faster visualizer glow; visualizers pause when silent or covered
 

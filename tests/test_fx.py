@@ -870,3 +870,20 @@ def test_dock_drag_and_drop_reorders(tf, fakewin, home, qapp, monkeypatch):
     finally:
         d.shutdown()
         d.close()
+
+
+def test_alt_tab_hovering_does_not_select(tf, fakewin, switcher, qapp):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QMouseEvent
+    sw, fw = switcher, fakewin
+    keys(sw, (tf.VK_TAB, True, 0x20))
+    run_for(qapp, 0.4, lambda: sw.isVisible())
+    assert sw.sel == 1
+    other = sw.cards[2].center()
+    sw.event(QMouseEvent(QEvent.MouseMove, other, other, Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+    run_for(qapp, 0.05)
+    assert sw.sel == 1 and sw.isVisible()                       # just pointing at it does nothing
+    sw.mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, other, other, Qt.LeftButton, Qt.LeftButton,
+                                   Qt.NoModifier))
+    run_for(qapp, 0.05)
+    assert fw.activated == [12] and not sw.isVisible()          # a click switches to it
