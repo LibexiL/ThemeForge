@@ -1,11 +1,11 @@
 name: Release
 
-# Push a tag like v2.1.0 to publish a release. Installed copies of ThemeForge
-# find it through the GitHub API and download themeforge.py + its checksum
-# (Linux) or ThemeForge-Setup.exe + its checksum (Windows).
+# Push a tag like v2.1.0 (or 2.1.0) to publish a release. Installed copies of
+# ThemeForge find it through the GitHub API and download themeforge.py + its
+# checksum (Linux) or ThemeForge-Setup.exe + its checksum (Windows).
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "[0-9]*"]
 
 permissions:
   contents: write
