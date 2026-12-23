@@ -67,3 +67,11 @@ def pytest_terminal_summary(terminalreporter):
         text = str(rep.longrepr)[-3000:]
         text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         terminalreporter.write_line(f"::error title={sys.platform} {rep.nodeid}::{text}")
+
+
+def destroy_window(w):
+    """Close a MainWindow for good, so its timers don't keep reacting to later tests' settings files."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    w.close()
+    w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

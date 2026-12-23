@@ -6,6 +6,7 @@ import time
 import types
 
 import pytest
+from conftest import destroy_window
 from PySide6.QtCore import QPointF, QRectF
 
 
@@ -566,7 +567,7 @@ def test_effects_tab(tf, home, qapp, monkeypatch):
         tab.preview.resize(400, 240)
         tab.preview.grab()
     finally:
-        w.close()
+        destroy_window(w)
 
 
 def test_glow_halo_stays_inside_the_window(tf):
@@ -739,7 +740,7 @@ def test_dock_settings_hide_rows_that_mean_nothing(tf, home, qapp, monkeypatch):
         tab.select(len(tab.items) - 1)
         assert tab.style_forms["width"].isRowVisible(tab.inputs["width"])
     finally:
-        w.close()
+        destroy_window(w)
 
 
 def test_pinned_icons_skip_the_shortcut_arrow(tf, home):

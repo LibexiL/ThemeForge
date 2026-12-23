@@ -4,6 +4,7 @@ import time
 import types
 
 import pytest
+from conftest import destroy_window
 
 
 class P:
@@ -193,4 +194,4 @@ def test_visualizer_tab_audio_controls(tf, home, qapp, monkeypatch):
         assert tab.cur["audio_device"] == "Headphones"
         assert tf.audio_source(tab.cur) == ("output", "Headphones", ())
     finally:
-        w.close()
+        destroy_window(w)
