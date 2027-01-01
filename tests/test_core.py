@@ -1,4 +1,4 @@
-"""Tests for ThemeForge's config generators. No real desktop or Qt display needed."""
+"""Tests for WetPaint's config generators. No real desktop or Qt display needed."""
 import copy
 
 

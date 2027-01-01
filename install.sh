@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ThemeForge installer for Nobara / Fedora KDE Plasma.
+# WetPaint installer for Nobara / Fedora KDE Plasma.
 #
 #   From a clone or download:  bash install.sh
 #   One-liner:                 curl -fsSL https://github.com/LibexiL/ThemeForge/releases/latest/download/install.sh | bash
@@ -42,13 +42,19 @@ fi
 chmod +x "$APPDIR/themeforge.py"
 ln -sf "$APPDIR/themeforge.py" "$HOME/.local/bin/themeforge"
 
+ICONS="$HOME/.local/share/icons/hicolor/scalable/apps"
+mkdir -p "$ICONS"
+cat > "$ICONS/themeforge.svg" <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="t"><rect width="100" height="100" rx="22"/></clipPath></defs><g clip-path="url(#t)"><rect width="100" height="100" fill="#1a1a1c"/><rect x="18" y="19" width="54" height="21" fill="#ff5ea8"></rect><path d="M72 29.5H83V51H50V60" fill="none" stroke="#e8e6e1" stroke-width="7"></path><rect x="42" y="59" width="16" height="25" fill="#e8e6e1"></rect></g></svg>
+EOF
+
 cat > "$HOME/.local/share/applications/themeforge.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=ThemeForge
+Name=WetPaint
 Comment=Theme kitty, cava, KDE, widgets, panels and visualizers from one palette
 Exec=python3 $APPDIR/themeforge.py
-Icon=preferences-desktop-color
+Icon=themeforge
 Categories=Settings;DesktopSettings;Qt;
 Keywords=theme;colors;palette;conky;cava;kitty;visualizer;
 Terminal=false
@@ -56,6 +62,6 @@ EOF
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 echo
-echo "✓ ThemeForge $(python3 "$APPDIR/themeforge.py" --version | awk '{print $2}') installed."
+echo "✓ WetPaint $(python3 "$APPDIR/themeforge.py" --version | awk '{print $2}') installed."
 echo "  Open it from the app menu, or run:  themeforge"
 echo "  It checks GitHub for updates on startup (you can turn that off in the app)."

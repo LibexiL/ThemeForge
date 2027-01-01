@@ -3,7 +3,7 @@
  "themes": [
   {
    "name": "Ayu Mirage",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on ayu's Mirage variant - warm yellow on slate.",
    "file": "ayu-mirage.json",
    "palette": {
@@ -42,7 +42,7 @@
   },
   {
    "name": "Cyberpunk Neon",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Electric yellow on near-black with neon cyan and magenta.",
    "file": "cyberpunk-neon.json",
    "palette": {
@@ -81,7 +81,7 @@
   },
   {
    "name": "Kanagawa",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on rebelot's Kanagawa - muted ink blues and autumn colors.",
    "file": "kanagawa.json",
    "palette": {
@@ -119,7 +119,7 @@
   },
   {
    "name": "Neon Underground",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Hot magenta and cyan tube lights in a purple-black tunnel, with a touch of lamp yellow.",
    "file": "neon-underground.json",
    "palette": {
@@ -158,7 +158,7 @@
   },
   {
    "name": "One Dark",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on Atom's One Dark.",
    "file": "one-dark.json",
    "palette": {
@@ -196,7 +196,7 @@
   },
   {
    "name": "Rosé Pine Dawn",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on Rosé Pine Dawn - a soft light theme.",
    "file": "rose-pine-dawn.json",
    "palette": {
@@ -234,7 +234,7 @@
   },
   {
    "name": "Solarized Dark",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on Ethan Schoonover's Solarized.",
    "file": "solarized-dark.json",
    "palette": {
@@ -273,7 +273,7 @@
   },
   {
    "name": "Synthwave '84",
-   "author": "ThemeForge",
+   "author": "WetPaint",
    "description": "Based on Robb Owen's Synthwave '84 - pink, cyan and sunset yellow.",
    "file": "synthwave-84.json",
    "palette": {

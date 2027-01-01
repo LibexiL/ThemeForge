@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.0] - 2026-12-31
+
+ThemeForge is now called **WetPaint**. Your themes, profiles, panels and settings carry over.
+
+### Changed
+- New name and a new paint roller icon, on Windows and Linux.
+- The `themeforge` command, the settings folder, and the color schemes it adds to Konsole, Windows Terminal, Discord and Spotify keep their old names, so nothing you've set up breaks.
+
 ## [3.0.1] - 2026-12-22
 
 ### Changed

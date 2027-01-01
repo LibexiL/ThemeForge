@@ -1,5 +1,5 @@
 Name:           themeforge
-Version:        3.0.1
+Version:        3.1.0
 Release:        1%{?dist}
 Summary:        One palette for kitty, cava, KDE Plasma, widgets, panels and visualizers
 
@@ -19,7 +19,7 @@ Recommends:     kde-cli-tools
 Recommends:     libnotify
 
 %description
-ThemeForge themes your whole KDE Plasma desktop from one palette: kitty, cava,
+WetPaint (formerly ThemeForge) themes your whole KDE Plasma desktop from one palette: kitty, cava,
 KDE colors and accent, Konsole, icons, Discord (Vencord/Vesktop), Spotify
 (Spicetify), btop, Starship and your wallpaper. It also builds conky widgets,
 clickable desktop panels (games launcher, now playing card) and music
@@ -41,6 +41,7 @@ exec /usr/bin/python3 %{_datadir}/themeforge/themeforge.py "$@"
 SH
 chmod 0755 %{buildroot}%{_bindir}/themeforge
 install -Dpm 0644 packaging/themeforge.desktop %{buildroot}%{_datadir}/applications/themeforge.desktop
+install -Dpm 0644 packaging/themeforge.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/themeforge.svg
 desktop-file-validate %{buildroot}%{_datadir}/applications/themeforge.desktop
 
 %files
@@ -49,8 +50,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/themeforge.desktop
 %{_bindir}/themeforge
 %{_datadir}/themeforge/
 %{_datadir}/applications/themeforge.desktop
+%{_datadir}/icons/hicolor/scalable/apps/themeforge.svg
 
 %changelog
+* Thu Dec 31 2026 LibexiL <LibexiL@users.noreply.github.com> - 3.1.0-1
+- ThemeForge is now called WetPaint, with a new icon
+
 * Tue Dec 22 2026 LibexiL <LibexiL@users.noreply.github.com> - 3.0.1-1
 - Alt+Tab: windows are picked by clicking, not by hovering
 

@@ -447,7 +447,7 @@ def test_hotkey_shortcut_command(tf, home, monkeypatch):
     ran = []
     monkeypatch.setattr(tf.subprocess, "run", lambda cmd, **kw: ran.append(cmd))
     lnk = tf.install_shortcut_entry()
-    assert lnk.name == "ThemeForge Next Profile.lnk"
+    assert lnk.name == "WetPaint Next Profile.lnk"
     ps = ran[0][-1]
     assert "TargetPath='C:\\Program''s\\ThemeForge.exe'" in ps and "Arguments='--next-profile'" in ps
     assert f"Hotkey='{tf.WIN_HOTKEY}'" in ps

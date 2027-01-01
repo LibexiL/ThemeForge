@@ -25,7 +25,7 @@ def main(paths):
             bad = True
             continue
         r = json.loads(path.read_text(encoding="utf-8"))
-        head = f"{path.stem}: ThemeForge {r['version']} frozen={r['frozen']} qt={r['qt_platform']}"
+        head = f"{path.stem}: WetPaint {r['version']} frozen={r['frozen']} qt={r['qt_platform']}"
         lines = []
         for c in r["checks"]:
             mark = "ok" if c["ok"] else ("FAIL" if c["required"] else "warn")

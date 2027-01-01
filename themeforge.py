@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ThemeForge - one palette for your whole Nobara / KDE Plasma desktop.
+WetPaint - one palette for your whole Nobara / KDE Plasma desktop.
 
 Themes kitty, cava, KDE Plasma (plus GTK apps that follow it), Konsole,
 the wallpaper, your existing conky configs, desktop widgets you build
@@ -10,8 +10,8 @@ yourself (rendered with conky) and desktop music visualizers (audio from cava).
     python3 themeforge.py --apply           re-apply the saved theme (no GUI)
     python3 themeforge.py --start-widgets   start widgets/visualizers marked "start at login"
     python3 themeforge.py --update          check GitHub for a newer version and install it
-    python3 themeforge.py --restore         put back the config files ThemeForge changed
-    python3 themeforge.py --fix-windows     hide ThemeForge's desktop windows from the taskbar (KWin rule)
+    python3 themeforge.py --restore         put back the config files WetPaint changed
+    python3 themeforge.py --fix-windows     hide WetPaint's desktop windows from the taskbar (KWin rule)
     python3 themeforge.py --version
 """
 
@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox,
                                QScrollArea, QSpinBox, QSplitter, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 # GitHub "owner/repo" the auto-updater checks for new releases
 GITHUB_REPO = "LibexiL/ThemeForge"
 IS_WINDOWS = sys.platform == "win32"
@@ -74,7 +74,7 @@ NOWINDOW = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) if IS_
 
 
 def self_command(*args):
-    """Command line that runs this copy of ThemeForge with args (packaged exe, or Python + this script)."""
+    """Command line that runs this copy of WetPaint with args (packaged exe, or Python + this script)."""
     if IS_FROZEN:
         return [sys.executable, *args]
     exe = sys.executable
@@ -386,7 +386,7 @@ def ini_set(path, section, key, value):
 
 KWIN_RULES = HOME / ".config" / "kwinrulesrc"
 KWIN_RULE_GROUP = "themeforge-desktop-windows"
-# Every window ThemeForge puts on the desktop is titled "themeforge-…" (panels, visualizers and conky widgets).
+# Every window WetPaint puts on the desktop is titled "themeforge-…" (panels, visualizers and conky widgets).
 # Force them out of the taskbar, pager and Alt+Tab, below other windows, and never focused - otherwise
 # Plasma lists them as "demanding attention", which keeps an auto-hiding panel open.
 KWIN_RULE = {"Description": "ThemeForge widgets, panels and visualizers", "title": "themeforge-", "titlematch": "2",
@@ -406,7 +406,7 @@ def kwin_reconfigure():
 
 
 def ensure_kwin_rule():
-    """Add (or repair) the KWin rule for ThemeForge's desktop windows. Returns True if it changed anything."""
+    """Add (or repair) the KWin rule for WetPaint's desktop windows. Returns True if it changed anything."""
     if IS_WINDOWS or not (shutil.which("kwin_wayland") or shutil.which("kwin_x11") or KWIN_RULES.exists()):
         return False                      # not a KDE Plasma session
     try:
@@ -424,7 +424,7 @@ def ensure_kwin_rule():
         kwin_reconfigure()                # KWin re-applies rules to windows that are already open
         return True
     except Exception as e:
-        print(f"ThemeForge: couldn't add the KWin window rule ({e})", file=sys.stderr)
+        print(f"WetPaint: couldn't add the KWin window rule ({e})", file=sys.stderr)
         return False
 
 
@@ -1024,7 +1024,7 @@ def preview_rows(b, w, p):
 
 
 # ════════════════════════════════════════════════════════════════════
-#  Desktop windows drawn by ThemeForge: music visualizers and panels
+#  Desktop windows drawn by WetPaint: music visualizers and panels
 # ════════════════════════════════════════════════════════════════════
 
 VIS_DIR = CFG_DIR / "visualizers"
@@ -1060,7 +1060,7 @@ def _mtime(path):
 # ── background processes (one per visualizer / panel, plus the tray service) ──
 
 def _process_argvs():
-    """(pid, argv) for processes that might be ThemeForge."""
+    """(pid, argv) for processes that might be WetPaint."""
     if IS_WINDOWS:
         try:
             import psutil
@@ -1095,7 +1095,7 @@ def _is_themeforge(arg):
 
 
 def tf_pids(flag, item_id=None):
-    """PIDs of ThemeForge processes started with `flag` (and item_id), read from each process's real
+    """PIDs of WetPaint processes started with `flag` (and item_id), read from each process's real
     argument list so shells or editors that merely mention the command don't count."""
     pids = []
     for pid, argv in _process_argvs():
@@ -1152,7 +1152,7 @@ def panel_pids(pid=None):
 X11_ROW = [] if IS_WINDOWS else [("x11", "bool", "Pin to exact position (runs through XWayland)", None)]
 
 
-def missing_dep(what, who="ThemeForge"):
+def missing_dep(what, who="WetPaint"):
     """(title, text) for a message box about a missing helper."""
     if IS_WINDOWS:
         pkgs = "PyAudioWPatch and numpy" if what == "audio" else "the winrt packages"
@@ -1211,7 +1211,7 @@ BACKGROUNDS = [("solid", "Solid"), ("gradient", "Gradient"), ("frosted", "Froste
 ENTRANCES = [("fade", "Fade in"), ("slide", "Slide up"), ("pop", "Pop in"), ("none", "None")]
 HIGHLIGHTS = [("accent", "Accent"), ("accent2", "Second accent"), ("red", "Red"), ("green", "Green"),
               ("yellow", "Yellow"), ("blue", "Blue"), ("magenta", "Magenta"), ("cyan", "Cyan")]
-SAMPLE_NOTES = ("# Today\n- [x] Finish the ThemeForge setup\n- [ ] Daily Trove run\n- [ ] Back up the game saves\n"
+SAMPLE_NOTES = ("# Today\n- [x] Finish the WetPaint setup\n- [ ] Daily Trove run\n- [ ] Back up the game saves\n"
                 "\n# Ideas\n- Neon theme for the bedroom PC\n- Album-art mode at night\n")
 
 
@@ -2473,7 +2473,7 @@ def _paint_system(qp, lay, panel, p, state, t, anim):
     if "empty" in lay:
         qp.setFont(_font(9))
         qp.setPen(QColor(mu))
-        qp.drawText(lay["empty"], Qt.AlignCenter, "Pick what to show in ThemeForge")
+        qp.drawText(lay["empty"], Qt.AlignCenter, "Pick what to show in WetPaint")
     for m, r in lay["gauges"]:
         target, text = stats.get(m, (0.0, "–"))
         frac = clamp(shown.get(m, target))
@@ -3273,7 +3273,7 @@ PLAYERS_HINT = ("Works with any player that shows up in the Windows volume and m
 
 
 def media_available():
-    """Can ThemeForge see what's playing? (playerctl on Linux, Windows' media controls on Windows)"""
+    """Can WetPaint see what's playing? (playerctl on Linux, Windows' media controls on Windows)"""
     if IS_WINDOWS:
         try:
             import winrt.windows.media.control  # noqa: F401
@@ -4000,7 +4000,7 @@ def capture_plan(source, roots_of, session_pids, procs_by_pid, self_pid=None):
     if mode == "except":
         blocked = roots_of(list(apps))
         if not blocked:
-            return ("exclude", self_pid)                       # none of them running: everything but ThemeForge
+            return ("exclude", self_pid)                       # none of them running: everything but WetPaint
         if len(blocked) == 1:
             return ("exclude", blocked[0])                     # Windows can leave out one app (and its children)
         keep = sorted({pid for pid in session_pids() if pid and not blocked_by(pid, set(apps), procs_by_pid)})
@@ -4308,7 +4308,7 @@ class LoopbackFeed(QObject):
 
     @staticmethod
     def find_device(pa, kind, name):
-        """A WASAPI device by the name shown in ThemeForge: an output's loopback, or an input. Default if blank."""
+        """A WASAPI device by the name shown in WetPaint: an output's loopback, or an input. Default if blank."""
         import pyaudiowpatch as pyaudio
         if kind == "output" and not name:
             return pa.get_default_wasapi_loopback()
@@ -4938,7 +4938,7 @@ def covered_by(inner, outer):
 
 
 def desktop_layer_state(raised, fg_is_desktop, desktop_above_us, fg_is_ours):
-    """Whether ThemeForge's desktop windows should be lifted above other windows right now.
+    """Whether WetPaint's desktop windows should be lifted above other windows right now.
     "Show desktop" (Win+D) doesn't minimize anything on Windows 10/11: it brings the desktop itself to the
     front, which covers windows kept at the bottom. So, like Rainmeter's "On desktop" skins, lift ours above
     it while the desktop is in front, and drop back once another app is in front again."""
@@ -4948,7 +4948,7 @@ def desktop_layer_state(raised, fg_is_desktop, desktop_above_us, fg_is_ours):
 
 
 class _WinZOrder:
-    """Win32 calls for keeping a ThemeForge window on the desktop layer (Windows only)."""
+    """Win32 calls for keeping a WetPaint window on the desktop layer (Windows only)."""
     SWP = 0x0001 | 0x0002 | 0x0010            # NOSIZE | NOMOVE | NOACTIVATE
     TOPMOST, NOTOPMOST, BOTTOM = -1, -2, 1
 
@@ -5022,7 +5022,7 @@ class _WinZOrder:
 
 
 class DesktopWindow(QWidget):
-    """Base for ThemeForge's own desktop windows: frameless, kept below other windows, reloads itself when
+    """Base for WetPaint's own desktop windows: frameless, kept below other windows, reloads itself when
     the settings or the live palette change, fades in, and blends smoothly into new colors."""
     FRAME_MS = 33          # ~30 fps for ambient animation; cheap for small windows
 
@@ -5928,7 +5928,7 @@ class PanelWindow(DesktopWindow):
         if self.panel["kind"] == "lyrics":
             m.addAction("Search for the lyrics again").triggered.connect(self.refetch_lyrics)
         m.addAction("Move this panel").triggered.connect(self.start_move)
-        m.addAction("Edit in ThemeForge").triggered.connect(
+        m.addAction("Edit in WetPaint").triggered.connect(
             lambda: subprocess.Popen(self_command(), **QUIET))
         m.addSeparator()
         m.addAction("Close this panel").triggered.connect(QApplication.quit)
@@ -6054,7 +6054,8 @@ def fetch_latest_release():
             "script": assets.get("themeforge.py")
             or f"https://raw.githubusercontent.com/{GITHUB_REPO}/{tag}/themeforge.py",
             "sha256": assets.get("themeforge.py.sha256"),
-            "setup": assets.get("ThemeForge-Setup.exe"), "setup_sha256": assets.get("ThemeForge-Setup.exe.sha256")}
+            "setup": assets.get("ThemeForge-Setup.exe") or assets.get("WetPaint-Setup.exe"),
+            "setup_sha256": assets.get("ThemeForge-Setup.exe.sha256") or assets.get("WetPaint-Setup.exe.sha256")}
 
 
 def check_for_update():
@@ -6080,8 +6081,8 @@ def download_windows_installer(rel):
 
 
 def run_windows_installer(path, s):
-    """Close every ThemeForge window (the installer has to replace the .exe they run from), remember what
-    was running so the new version brings it back, and start the installer quietly. It reopens ThemeForge."""
+    """Close every WetPaint window (the installer has to replace the .exe they run from), remember what
+    was running so the new version brings it back, and start the installer quietly. It reopens WetPaint."""
     running = {"visualizers": [v["id"] for v in s.get("visualizers", []) if vis_pids(v["id"])],
                "panels": [x["id"] for x in s.get("panels", []) if panel_pids(x["id"])],
                "service": bool(tf_pids("--service"))}
@@ -6119,7 +6120,7 @@ def install_update(rel):
     if is_git_checkout():
         raise RuntimeError("this copy is a git checkout - update it with `git pull` instead")
     if is_system_install():
-        raise RuntimeError("ThemeForge was installed with dnf - update it with `sudo dnf upgrade themeforge`")
+        raise RuntimeError("WetPaint was installed with dnf - update it with `sudo dnf upgrade themeforge`")
     data = _http_get(rel["script"])
     if rel.get("sha256"):
         expected = _http_get(rel["sha256"]).decode().split()[0].lower()
@@ -6531,8 +6532,8 @@ def discord_css(p):
     body = "\n".join(f"    {k}: {val} !important;" for k, val in v.items())
     return f"""/**
  * @name ThemeForge
- * @author ThemeForge
- * @description Colors from your ThemeForge palette ({p.get('name', 'custom')}). Rewritten every time you Apply.
+ * @author WetPaint
+ * @description Colors from your WetPaint palette ({p.get('name', 'custom')}). Rewritten every time you Apply.
  * @version {VERSION}
  * @source https://github.com/{GITHUB_REPO}
  */
@@ -6657,7 +6658,7 @@ def starship_toml(text, p):
         head.pop()
     while tail and not tail[-1].strip():
         tail.pop()
-    head += ['palette = "themeforge"   # set by ThemeForge', ""]
+    head += ['palette = "themeforge"   # set by WetPaint', ""]
     body = head + tail
     while body and not body[-1].strip():
         body.pop()
@@ -6712,7 +6713,7 @@ def apply_spotify(p, s, log):
     (tdir / "color.ini").write_text(spicetify_colors(p), encoding="utf-8")
     css = tdir / "user.css"
     if not css.exists():
-        css.write_text("/* ThemeForge - colors come from color.ini; add your own tweaks here */\n", encoding="utf-8")
+        css.write_text("/* WetPaint - colors come from color.ini; add your own tweaks here */\n", encoding="utf-8")
     run_cmd([tool, "config", "current_theme", "ThemeForge", "color_scheme", "themeforge"], lambda *_: None)
     if s.get("spicetify_ready"):
         ok = run_cmd([tool, "refresh"], log)
@@ -6733,7 +6734,7 @@ def vivaldi_theme(p):
         "colorHighlightBg": p["accent2"], "colorWindowBg": mix(p["background"], p["surface"], 0.5),
         "contrast": 0, "dimBlurred": False, "engineVersion": 1,
         "id": str(uuid.uuid5(uuid.NAMESPACE_URL, "themeforge:" + json.dumps(p, sort_keys=True))),
-        "name": f"ThemeForge - {p.get('name', 'custom')}", "preferSystemAccent": False, "radius": 6,
+        "name": f"WetPaint - {p.get('name', 'custom')}", "preferSystemAccent": False, "radius": 6,
         "simpleScrollbar": True, "transparencyTabBar": False, "transparencyTabs": False, "url": "", "version": 1}
 
 
@@ -7043,7 +7044,7 @@ LINUX_TARGETS = [
     ("kde", "KDE Plasma", "Color scheme for apps, panels and title bars (GTK apps on Breeze follow it too)",
      "plasma-apply-colorscheme", apply_kde),
     ("konsole", "Konsole", "Color scheme, set on your default profile", "konsole", apply_konsole),
-    ("widgets", "ThemeForge widgets", "Regenerates the widgets you built with the new colors", "conky", apply_widgets),
+    ("widgets", "WetPaint widgets", "Regenerates the widgets you built with the new colors", "conky", apply_widgets),
     ("visualizers", "Visualizers & panels", "Running visualizers, launchers and now playing cards switch colors",
      None, apply_live),
     ("conky", "Other conky configs", "Recolors conky files you added on the Widgets tab (opt-in per file)", "conky",
@@ -7062,7 +7063,7 @@ LINUX_TARGETS = [
 WINDOWS_TARGETS = [
     ("winaccent", "Windows colors", "Accent color, dark or light mode and colored title bars (options on the right)",
      None, apply_win_accent),
-    ("wterminal", "Windows Terminal", "Adds a ThemeForge color scheme and makes it the default",
+    ("wterminal", "Windows Terminal", "Adds a color scheme called ThemeForge and makes it the default",
      find_windows_terminal, apply_wterminal),
     ("visualizers", "Visualizers & panels", "Running visualizers and panels switch colors", None, apply_live),
     ("wallpaper", "Wallpaper", "Sets the image you picked on the Colors tab", None, apply_wallpaper),
@@ -7117,7 +7118,7 @@ def restore_originals(s, log):
                 target = HOME / rel[: -len(".tf-absent")]
                 if target.exists():
                     target.unlink()
-                    log(f"   removed {target} (didn't exist before ThemeForge)")
+                    log(f"   removed {target} (didn't exist before WetPaint)")
             else:
                 target = HOME / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -7216,7 +7217,7 @@ def load_settings():
     except FileNotFoundError:
         pass
     except Exception as e:
-        print(f"ThemeForge: couldn't read settings ({e}); using defaults", file=sys.stderr)
+        print(f"WetPaint: couldn't read settings ({e}); using defaults", file=sys.stderr)
     s.pop("visualizers_palette", None)          # replaced by live-palette.json in 2.2
     s["widgets"] = [normalize_widget(w) for w in s.get("widgets", [])]
     s["visualizers"] = [normalize_vis(v) for v in s.get("visualizers", [])]
@@ -7267,12 +7268,12 @@ def update_autostart(s):
         try:
             _win_autostart(cmd)
         except OSError as e:
-            print(f"ThemeForge: couldn't update autostart ({e})", file=sys.stderr)
+            print(f"WetPaint: couldn't update autostart ({e})", file=sys.stderr)
         return
     if wanted:
         AUTOSTART_FILE.parent.mkdir(parents=True, exist_ok=True)
         AUTOSTART_FILE.write_text(
-            "[Desktop Entry]\nType=Application\nName=ThemeForge (widgets, visualizers, tray)\n"
+            "[Desktop Entry]\nType=Application\nName=WetPaint (widgets, visualizers, tray)\n"
             f'Exec="{sys.executable}" "{SCRIPT}" --start-widgets\n'
             "X-KDE-autostart-after=panel\nNoDisplay=true\n", encoding="utf-8")
     elif AUTOSTART_FILE.exists():
@@ -7334,7 +7335,7 @@ def apply_targets(p, s, keys, log):
 
 
 def save_bookkeeping(applied):
-    """Merge only ThemeForge's own bookkeeping into the settings file, so a background apply
+    """Merge only WetPaint's own bookkeeping into the settings file, so a background apply
     never overwrites edits made in the app at the same time."""
     fresh = load_settings()
     changed = False
@@ -7453,7 +7454,7 @@ def notify(title, body=""):
     if IS_WINDOWS:
         return                              # the tray shows its own messages on Windows
     if shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "ThemeForge", "-i", "preferences-desktop-color", title, body],
+        subprocess.Popen(["notify-send", "-a", "WetPaint", "-i", "preferences-desktop-color", title, body],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -7461,7 +7462,7 @@ WIN_HOTKEY = "CTRL+ALT+SHIFT+T"
 
 
 def win_shortcut_path():
-    return _appdata() / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "ThemeForge Next Profile.lnk"
+    return _appdata() / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "WetPaint Next Profile.lnk"
 
 
 def ps_quote(text):
@@ -7473,18 +7474,19 @@ def install_shortcut_entry():
         # Windows runs a Start-menu shortcut's hotkey from anywhere, so the shortcut *is* the key binding
         lnk = win_shortcut_path()
         lnk.parent.mkdir(parents=True, exist_ok=True)
+        lnk.with_name("ThemeForge Next Profile.lnk").unlink(missing_ok=True)   # from before the rename
         cmd = self_command("--next-profile")
         ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({ps_quote(lnk)});"
               f"$s.TargetPath={ps_quote(cmd[0])};$s.Arguments={ps_quote(subprocess.list2cmdline(cmd[1:]))};"
-              f"$s.Hotkey={ps_quote(WIN_HOTKEY)};$s.Description='Switch to your next ThemeForge desktop profile';"
+              f"$s.Hotkey={ps_quote(WIN_HOTKEY)};$s.Description='Switch to your next WetPaint desktop profile';"
               f"$s.WorkingDirectory={ps_quote(Path(cmd[0]).parent)};$s.Save()")
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                        capture_output=True, timeout=30, **NOWINDOW)
         return lnk
     SHORTCUT_DESKTOP.parent.mkdir(parents=True, exist_ok=True)
     SHORTCUT_DESKTOP.write_text(
-        "[Desktop Entry]\nType=Application\nName=ThemeForge: Next profile\n"
-        "Comment=Switch to your next ThemeForge desktop profile\n"
+        "[Desktop Entry]\nType=Application\nName=WetPaint: Next profile\n"
+        "Comment=Switch to your next WetPaint desktop profile\n"
         f'Exec="{sys.executable}" "{SCRIPT}" --next-profile\n'
         "Icon=preferences-desktop-color\nCategories=Settings;Utility;\nTerminal=false\n", encoding="utf-8")
     subprocess.run(["update-desktop-database", str(SHORTCUT_DESKTOP.parent)], capture_output=True)
@@ -7503,6 +7505,53 @@ def stop_everything(s):
         stop_visualizer(v["id"])
     for x in s["panels"]:
         stop_panel(x["id"])
+
+
+APP_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="t"><rect width="100" height="100" rx="22"/></clipPath></defs><g clip-path="url(#t)"><rect width="100" height="100" fill="#1a1a1c"/><rect x="18" y="19" width="54" height="21" fill="#ff5ea8"></rect><path d="M72 29.5H83V51H50V60" fill="none" stroke="#e8e6e1" stroke-width="7"></path><rect x="42" y="59" width="16" height="25" fill="#e8e6e1"></rect></g></svg>
+"""
+
+
+def app_icon():
+    """The WetPaint mark: a paint roller with a pink cylinder."""
+    ic = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+        qp = QPainter(pm)
+        qp.setRenderHint(QPainter.Antialiasing)
+        qp.scale(size / 100, size / 100)
+        tile = QPainterPath()
+        tile.addRoundedRect(QRectF(0, 0, 100, 100), 22, 22)
+        qp.fillPath(tile, QColor("#1a1a1c"))
+        qp.fillRect(QRectF(18, 19, 54, 21), QColor("#ff5ea8"))
+        qp.setPen(QPen(QColor("#e8e6e1"), 7, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+        arm = QPainterPath(QPointF(72, 29.5))
+        for x, y in ((83, 29.5), (83, 51), (50, 51), (50, 60)):
+            arm.lineTo(x, y)
+        qp.drawPath(arm)
+        qp.fillRect(QRectF(42, 59, 16, 25), QColor("#e8e6e1"))
+        qp.end()
+        ic.addPixmap(pm)
+    return ic
+
+
+def refresh_desktop_entry():
+    """Linux: the updater only swaps themeforge.py, so give the app-menu entry from install.sh the current
+    name and icon here."""
+    if IS_WINDOWS:
+        return
+    entry = HOME / ".local" / "share" / "applications" / "themeforge.desktop"
+    icon = HOME / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "themeforge.svg"
+    try:
+        text = entry.read_text(encoding="utf-8")
+        new = text.replace("Name=ThemeForge\n", "Name=WetPaint\n").replace("Icon=preferences-desktop-color\n", "Icon=themeforge\n")
+        if new == text and icon.exists():
+            return
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_text(APP_ICON_SVG, encoding="utf-8")
+        entry.write_text(new, encoding="utf-8")
+    except OSError:
+        pass      # not installed with install.sh, or read-only
 
 
 def palette_icon(p, size=64):
@@ -7886,7 +7935,7 @@ class Service(QObject):
                 self.tray.activated.connect(self.on_activated)
             self.tray.setIcon(palette_icon(read_live_palette(s["palette"])))
             prof = s.get("current_profile")
-            self.tray.setToolTip("ThemeForge" + (f" — {prof}" if prof else "") + f"\n{s['palette'].get('name', '')}")
+            self.tray.setToolTip("WetPaint" + (f" — {prof}" if prof else "") + f"\n{s['palette'].get('name', '')}")
             self.build_menu(s)
             self.tray.show()
         elif self.tray is not None:
@@ -7896,7 +7945,7 @@ class Service(QObject):
 
     def build_menu(self, s):
         m = QMenu()
-        m.addAction("Open ThemeForge").triggered.connect(open_app)
+        m.addAction("Open WetPaint").triggered.connect(open_app)
         m.addSeparator()
         pm = m.addMenu("Profiles")
         if s["profiles"]:
@@ -7909,7 +7958,7 @@ class Service(QObject):
             pm.addAction("Next profile").triggered.connect(
                 lambda *_: self.in_background(self.do_profile, None))
         else:
-            pm.addAction("No profiles yet - save one in ThemeForge").setEnabled(False)
+            pm.addAction("No profiles yet - save one in WetPaint").setEnabled(False)
         tm = m.addMenu("Themes")
         for name in PRESETS:
             tm.addAction(name).triggered.connect(lambda *_, n=name: self.in_background(self.do_theme, n, False))
@@ -7952,14 +8001,14 @@ class Service(QObject):
             with APPLY_LOCK:
                 fn(*args)
         except Exception as e:
-            notify("ThemeForge", str(e))
+            notify("WetPaint", str(e))
 
     @staticmethod
     def do_profile(name):
         s = load_settings()
         name = name or next_profile_name(s)
         if not name:
-            notify("ThemeForge", "You haven't saved any profiles yet.")
+            notify("WetPaint", "You haven't saved any profiles yet.")
             return
         switch_profile(s, name, print)
         notify(f"Profile: {name}")
@@ -8664,7 +8713,7 @@ class ColorsTab(QWidget):
             p = palette_from_wallpaper(wp, light)
         except Exception as e:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "ThemeForge", f"Couldn't read colors from that image:\n{e}")
+            QMessageBox.warning(self, "WetPaint", f"Couldn't read colors from that image:\n{e}")
             return
         QApplication.restoreOverrideCursor()
         self.win.set_palette(p)
@@ -9377,7 +9426,7 @@ class VisualizersTab(QWidget):
             row.addWidget(b)
         lv.addLayout(row)
         lv.addWidget(hint_label("Each visualizer is its own click-through window on your desktop, "
-                                "drawn by ThemeForge from " + ("whatever your speakers are playing"
+                                "drawn by WetPaint from " + ("whatever your speakers are playing"
                                                                if IS_WINDOWS else "cava's audio data")
                                 + ". Run as many as you like."))
         split.addWidget(left)
@@ -9932,7 +9981,7 @@ class PanelsTab(QWidget):
         for b in (b_new, b_dup, b_del):
             row.addWidget(b)
         lv.addLayout(row)
-        lv.addWidget(hint_label("Panels are animated, clickable windows on your desktop, drawn by ThemeForge "
+        lv.addWidget(hint_label("Panels are animated, clickable windows on your desktop, drawn by WetPaint "
                                 "in your palette. Right-click one on the desktop → Move this panel to drag it "
                                 "into place."))
         split.addWidget(left)
@@ -10372,7 +10421,7 @@ class ProfilesTab(QWidget):
 
         gb = QGroupBox("Tray icon && keyboard shortcut")
         v = QVBoxLayout(gb)
-        self.tray_cb = QCheckBox("Show ThemeForge in the system tray (switch profiles and themes from there)")
+        self.tray_cb = QCheckBox("Show WetPaint in the system tray (switch profiles and themes from there)")
         self.tray_cb.toggled.connect(self.toggle_tray)
         v.addWidget(self.tray_cb)
         b_short = QPushButton("Set up a keyboard shortcut for “Next profile”…")
@@ -10393,7 +10442,7 @@ class ProfilesTab(QWidget):
         self.album_cb.setStyleSheet("font-weight: bold;")
         self.album_cb.toggled.connect(lambda on: self.set_album("enabled", on))
         v.addWidget(self.album_cb)
-        v.addWidget(hint_label(PLAYERS_HINT + " Your saved theme isn't touched; ThemeForge goes back to it when "
+        v.addWidget(hint_label(PLAYERS_HINT + " Your saved theme isn't touched; WetPaint goes back to it when "
                                "you turn this off."))
         v.addWidget(section_label("What follows the album art"))
         grid = QGridLayout()
@@ -10426,10 +10475,10 @@ class ProfilesTab(QWidget):
         self.wpe_cb.toggled.connect(lambda on: self.set_wpe("enabled", on))
         v.addWidget(self.wpe_cb)
         v.addWidget(hint_label(
-            "Whenever you pick a new wallpaper in Wallpaper Engine, ThemeForge builds a palette from it and applies "
+            "Whenever you pick a new wallpaper in Wallpaper Engine, WetPaint builds a palette from it and applies "
             "it to everything ticked on the Apply tab. Your wallpaper itself is left to Wallpaper Engine. Video and "
             "scene wallpapers use their preview image." if IS_WINDOWS else
-            "Works with the Wallpaper Engine for KDE plugin: when you pick a new wallpaper there, ThemeForge "
+            "Works with the Wallpaper Engine for KDE plugin: when you pick a new wallpaper there, WetPaint "
             "builds a palette from it and applies it to everything ticked on the Apply tab."))
         f = QFormLayout()
         self.wpe_monitor = QComboBox()
@@ -10615,10 +10664,10 @@ class ProfilesTab(QWidget):
         if key == "enabled" and value and not find_wpe_config(self.s):
             QMessageBox.information(
                 self, "Wallpaper Engine not found",
-                "ThemeForge couldn't find Wallpaper Engine's config.json in your Steam libraries. Click "
+                "WetPaint couldn't find Wallpaper Engine's config.json in your Steam libraries. Click "
                 "“Choose config file…” and pick it from the folder Wallpaper Engine is installed in "
                 "(…\\steamapps\\common\\wallpaper_engine)." if IS_WINDOWS else
-                "ThemeForge couldn't find a desktop using the Wallpaper Engine for KDE plugin. Set one up in "
+                "WetPaint couldn't find a desktop using the Wallpaper Engine for KDE plugin. Set one up in "
                 "Desktop and Wallpaper settings, then try again.")
         self.service_settings_changed()
         self.refresh_wpe_status()
@@ -10680,17 +10729,17 @@ class ProfilesTab(QWidget):
             QMessageBox.information(
                 self, "Keyboard shortcut",
                 "Press Ctrl+Alt+Shift+T anywhere to switch to your next profile.\n\n"
-                "To use different keys, right-click “ThemeForge Next Profile” in the Start menu → "
+                "To use different keys, right-click “WetPaint Next Profile” in the Start menu → "
                 "Open file location → Properties, and set “Shortcut key”.\n\n"
                 f"({path})")
             return
         path = install_shortcut_entry()
         QMessageBox.information(
             self, "Keyboard shortcut",
-            "Added “ThemeForge: Next profile” to your app menu.\n\n"
+            "Added “WetPaint: Next profile” to your app menu.\n\n"
             "System Settings will open on the Shortcuts page. There:\n"
             "  1. Click “Add New” → “Application…”\n"
-            "  2. Pick “ThemeForge: Next profile”\n"
+            "  2. Pick “WetPaint: Next profile”\n"
             "  3. Click its shortcut button and press the keys you want (e.g. Meta+Shift+T)\n\n"
             f"({path})")
         subprocess.Popen(["systemsettings", "kcm_keys"], start_new_session=True,
@@ -10809,7 +10858,7 @@ class TargetsTab(QWidget):
         b_apply.clicked.connect(self.win.apply_desktop)
         b_restore = QPushButton("Restore my original files…")
         b_restore.clicked.connect(self.restore)
-        b_folder = QPushButton("Open ThemeForge folder")
+        b_folder = QPushButton("Open WetPaint folder")
         b_folder.clicked.connect(lambda *_: QDesktopServices.openUrl(QUrl.fromLocalFile(str(CFG_DIR))))
         row.addWidget(b_apply)
         row.addWidget(b_restore)
@@ -10822,7 +10871,7 @@ class TargetsTab(QWidget):
         self.log.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
         v.addWidget(self.log, 1)
         v.addWidget(hint_label(
-            "Before changing any of your config files for the first time, ThemeForge copies the original "
+            "Before changing any of your config files for the first time, WetPaint copies the original "
             f"into {ORIG_DIR}. “Restore” puts those back, plus "
             + ("your Windows accent color and light/dark mode." if IS_WINDOWS
                else "your KDE colors, accent and icon theme.")))
@@ -10831,8 +10880,8 @@ class TargetsTab(QWidget):
 
         gb = QGroupBox("Updates")
         row = QHBoxLayout(gb)
-        row.addWidget(QLabel(f"ThemeForge {VERSION}"))
-        self.auto_update = QCheckBox("Check for updates when ThemeForge starts")
+        row.addWidget(QLabel(f"WetPaint {VERSION}"))
+        self.auto_update = QCheckBox("Check for updates when WetPaint starts")
         self.auto_update.toggled.connect(self.toggle_auto_update)
         row.addWidget(self.auto_update)
         b_check = QPushButton("Check now")
@@ -10894,7 +10943,7 @@ class TargetsTab(QWidget):
 
     def restore(self):
         if QMessageBox.question(self, "Restore originals",
-                                "Put back the files ThemeForge changed, as they were before its first apply?"
+                                "Put back the files WetPaint changed, as they were before its first apply?"
                                 ) != QMessageBox.Yes:
             return
         self.log.appendPlainText(f"— Restoring originals at {time.strftime('%H:%M:%S')} —")
@@ -10910,7 +10959,7 @@ class CommunityDialog(QDialog):
         self.setWindowTitle("Community themes")
         self.resize(640, 560)
         v = QVBoxLayout(self)
-        v.addWidget(hint_label(f"Themes shared by other ThemeForge users in github.com/{GITHUB_REPO}. "
+        v.addWidget(hint_label(f"Themes shared by other WetPaint users in github.com/{GITHUB_REPO}. "
                                "Installing one adds it to your Theme list - nothing changes until you Apply."))
         self.status = QLabel("Loading…")
         self.status.setObjectName("muted")
@@ -10993,16 +11042,15 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = load_settings()
-        self.setWindowTitle("ThemeForge")
-        icon = QIcon.fromTheme("preferences-desktop-color")
-        self.setWindowIcon(palette_icon(PRESETS["Catppuccin Mocha"], 256) if icon.isNull() else icon)
+        self.setWindowTitle("WetPaint")
+        self.setWindowIcon(app_icon())
         self.resize(1320, 860)
 
         central = QWidget()
         v = QVBoxLayout(central)
         v.setContentsMargins(16, 12, 16, 8)
         top = QHBoxLayout()
-        title = QLabel("ThemeForge")
+        title = QLabel("WetPaint")
         title.setObjectName("title")
         sub = QLabel("one palette for your whole desktop")
         sub.setObjectName("muted")
@@ -11102,7 +11150,7 @@ class MainWindow(QMainWindow):
         self.restyle()
         self.refresh_tabs()
         ensure_kwin_rule()
-        self.statusBar().showMessage(f"ThemeForge {VERSION} - edits are previewed here; "
+        self.statusBar().showMessage(f"WetPaint {VERSION} - edits are previewed here; "
                                      "nothing on your desktop changes until you Apply.")
         QTimer.singleShot(2500, self.maybe_check_updates)
 
@@ -11214,7 +11262,7 @@ class MainWindow(QMainWindow):
             try:
                 p = load_user_theme(name)
             except Exception as e:
-                QMessageBox.warning(self, "ThemeForge", f"Couldn't load that theme: {e}")
+                QMessageBox.warning(self, "WetPaint", f"Couldn't load that theme: {e}")
                 return
         self.set_palette(p)
 
@@ -11256,7 +11304,7 @@ class MainWindow(QMainWindow):
         return name
 
     def import_theme(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import a ThemeForge theme", str(HOME), "Themes (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, "Import a WetPaint theme", str(HOME), "Themes (*.json)")
         if not path:
             return
         try:
@@ -11266,7 +11314,7 @@ class MainWindow(QMainWindow):
             if "gradient" not in p and all(k in p for k, _ in ROLES) and len(p.get("ansi", [])) == 16:
                 p["gradient"] = default_gradient(p)
             if not valid_palette(p):
-                raise ValueError("it isn't a ThemeForge theme (some colors are missing)")
+                raise ValueError("it isn't a WetPaint theme (some colors are missing)")
         except Exception as e:
             QMessageBox.warning(self, "Import theme", f"Couldn't import {Path(path).name}:\n{e}")
             return
@@ -11329,7 +11377,7 @@ class MainWindow(QMainWindow):
     def check_updates(self, manual=False):
         if is_git_checkout():
             if manual:
-                QMessageBox.information(self, "Updates", "This copy of ThemeForge is a git checkout.\n"
+                QMessageBox.information(self, "Updates", "This copy of WetPaint is a git checkout.\n"
                                         "Update it with:  git pull")
             return
         self.targets_tab.update_status.setText("Checking GitHub…")
@@ -11352,11 +11400,11 @@ class MainWindow(QMainWindow):
             return
         self.pending_release = rel
         if manual_update_hint():
-            self.banner_text.setText(f"<b>ThemeForge {rel['version']}</b> is out — you have {VERSION}. "
+            self.banner_text.setText(f"<b>WetPaint {rel['version']}</b> is out — you have {VERSION}. "
                                      + manual_update_hint())
             self.banner_update_btn.hide()
         else:
-            self.banner_text.setText(f"<b>ThemeForge {rel['version']}</b> is out — you have {VERSION}.")
+            self.banner_text.setText(f"<b>WetPaint {rel['version']}</b> is out — you have {VERSION}.")
             self.banner_update_btn.setEnabled(True)
         self.banner.show()
 
@@ -11378,19 +11426,19 @@ class MainWindow(QMainWindow):
         if not rel:
             return
         self.banner_update_btn.setEnabled(False)
-        self.banner_text.setText(f"Downloading ThemeForge {rel['version']}…")
+        self.banner_text.setText(f"Downloading WetPaint {rel['version']}…")
         self.run_in_thread(lambda: install_update(rel), self.on_updated)
 
     def on_updated(self, version, err):
         if err:
             self.banner_update_btn.setEnabled(True)
             self.banner_text.setText("Update failed.")
-            QMessageBox.warning(self, "Update failed", f"ThemeForge wasn't changed:\n{err}")
+            QMessageBox.warning(self, "Update failed", f"WetPaint wasn't changed:\n{err}")
             return
         self.banner.hide()
         rel = self.pending_release or {}
         if rel.get("installer"):
-            QMessageBox.information(self, "Updating", f"ThemeForge closes now, installs {version} and opens again."
+            QMessageBox.information(self, "Updating", f"WetPaint closes now, installs {version} and opens again."
                                     " Panels and visualizers that are running come back too.")
             self.save_now()
             run_windows_installer(rel["installer"], self.settings)
@@ -11398,7 +11446,7 @@ class MainWindow(QMainWindow):
             return
         self.targets_tab.update_status.setText(f"Updated to {version} - restart to use it.")
         if QMessageBox.question(self, "Update installed",
-                                f"ThemeForge {version} is installed.\nRestart now?") == QMessageBox.Yes:
+                                f"WetPaint {version} is installed.\nRestart now?") == QMessageBox.Yes:
             self.restart()
 
     def restart(self):
@@ -12117,7 +12165,7 @@ def exe_name(path):
 
 
 def taskbar_target(w, src, hwnd=None, size=44):
-    """Where a window goes when minimized: its ThemeForge dock icon if the dock is running, else the spot on
+    """Where a window goes when minimized: its WetPaint dock icon if the dock is running, else the spot on
     the taskbar under the mouse (clicking a taskbar button) or straight below the window."""
     cx, cy = (src[0] + src[2]) / 2, (src[1] + src[3]) / 2
     if hwnd is not None:
@@ -14327,7 +14375,7 @@ class EffectsTab(QWidget):
 
         gb = QGroupBox("Alt+Tab")
         f = QFormLayout(gb)
-        cb = QCheckBox("Use ThemeForge's switcher for Alt+Tab")
+        cb = QCheckBox("Use WetPaint's switcher for Alt+Tab")
         cb.toggled.connect(lambda on: self.set("alttab", on))
         f.addRow("", cb)
         self.inputs["alttab"] = cb
@@ -14549,7 +14597,7 @@ def run_selftest(report_path=None):
 
     def symbols():
         for stream in (sys.stdout, sys.stderr):
-            print("✓ ✗ → ♪ — ThemeForge", file=stream, flush=True)
+            print("✓ ✗ → ♪ — WetPaint", file=stream, flush=True)
         return sys.stdout.encoding
     check("log output handles ✓ ✗ → ♪", symbols)
     check("bundled libraries import", imports)
@@ -14648,7 +14696,7 @@ def run_selftest(report_path=None):
                     time.sleep(0.01)
 
             def helper(*titles):
-                """Real windows owned by another process (our own hooks deliberately ignore ThemeForge's)."""
+                """Real windows owned by another process (our own hooks deliberately ignore WetPaint's)."""
                 cmd = self_command("--test-windows", *titles) if IS_FROZEN else \
                     [sys.executable, str(SCRIPT), "--test-windows", *titles]
                 proc = subprocess.Popen(cmd, **NOWINDOW)
@@ -14870,7 +14918,7 @@ def main():
     args = sys.argv[1:]
     fix_stdio()
     if "--version" in args:
-        print(f"ThemeForge {VERSION}")
+        print(f"WetPaint {VERSION}")
         return
     if "--probe-audio" in args:                # run by --selftest in its own process: COM mistakes can't crash it
         try:
@@ -14913,7 +14961,7 @@ def main():
         app.exec()
         return
     if "--fix-windows" in args:
-        print("KWin rule added - ThemeForge windows are now hidden from the taskbar." if ensure_kwin_rule()
+        print("KWin rule added - WetPaint windows are now hidden from the taskbar." if ensure_kwin_rule()
               else "The KWin rule is already in place (or this isn't a KDE Plasma session).")
         return
     if "--list-profiles" in args:
@@ -14929,8 +14977,8 @@ def main():
             i = args.index("--profile")
             name = " ".join(args[i + 1:]).strip()
         if not name:
-            print("No profiles saved yet - save one on ThemeForge's Profiles tab.", file=sys.stderr)
-            notify("ThemeForge", "You haven't saved any profiles yet.")
+            print("No profiles saved yet - save one on WetPaint's Profiles tab.", file=sys.stderr)
+            notify("WetPaint", "You haven't saved any profiles yet.")
             sys.exit(1)
         try:
             switch_profile(s, name, print)
@@ -14943,15 +14991,15 @@ def main():
         try:
             rel = check_for_update()
             if not rel:
-                print(f"ThemeForge {VERSION} is the latest version.")
+                print(f"WetPaint {VERSION} is the latest version.")
                 return
             print(f"Updating {VERSION} → {rel['version']}…")
             version = install_update(rel)
             if rel.get("installer"):
                 run_windows_installer(rel["installer"], load_settings())
-                print(f"Installing ThemeForge {version}…")
+                print(f"Installing WetPaint {version}…")
                 return
-            print(f"Installed ThemeForge {version}. Restart ThemeForge to use it.")
+            print(f"Installed WetPaint {version}. Restart WetPaint to use it.")
         except Exception as e:
             print(f"Update failed: {e}", file=sys.stderr)
             sys.exit(1)
@@ -14980,6 +15028,7 @@ def main():
         resume_after_update()
         recover_fx_hidden()                    # tidy up after an effects process or dock that was killed
         restore_taskbar_if_orphaned()
+    refresh_desktop_entry()
     win = MainWindow()
     win.show()
     sys.exit(app.exec())

@@ -1,10 +1,10 @@
-# Contributing to ThemeForge
+# Contributing to WetPaint
 
 ## Share a theme
 
-Community themes live in [`themes/`](themes). Everyone can install them from **More ▾ → Browse community themes…** inside ThemeForge.
+Community themes live in [`themes/`](themes). Everyone can install them from **More ▾ → Browse community themes…** inside WetPaint.
 
-1. In ThemeForge, make the palette you want to share and choose **More ▾ → Export this theme…**.
+1. In WetPaint, make the palette you want to share and choose **More ▾ → Export this theme…**.
 2. Open the exported `.json` file and fill in `"author"` (your GitHub name) and a short `"description"` (140 characters at most).
 3. Fork this repo and put the file in `themes/`, named in lowercase with dashes (for example `neon-underground.json`).
 4. Rebuild the index:
@@ -17,7 +17,7 @@ CI checks that the colors are valid and the index is up to date. Please use a na
 
 ## Working on the code
 
-ThemeForge is deliberately a single file, `themeforge.py`, because the auto-updater swaps that one file.
+WetPaint is deliberately a single file, `themeforge.py`, because the auto-updater swaps that one file.
 
 ```bash
 pip install -r requirements.txt pytest ruff

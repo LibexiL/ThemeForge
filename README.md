@@ -1,6 +1,10 @@
-# ThemeForge
+<p align="center"><img src="docs/icon.png" width="96" alt="WetPaint icon"></p>
+<h1 align="center">WetPaint</h1>
+<p align="center">One palette for your whole desktop.</p>
 
-**One palette for your whole desktop.** Pick a theme, pull one from your wallpaper or let it follow the album art of whatever's playing. ThemeForge then recolors your terminal, your desktop, your apps and your desktop panels and music visualizers to match.
+> **WetPaint used to be called ThemeForge.** It's the same app: installed copies update as usual and keep their settings. The repo and the download files still use the old name for now, so older versions can find the update.
+
+Pick a theme, pull one from your wallpaper or let it follow the album art of whatever's playing. WetPaint then recolors your terminal, your desktop, your apps and your desktop panels and music visualizers to match.
 
 Built for **Nobara Linux** and any Fedora-based KDE Plasma 6 setup, and also available for **Windows 10 and 11** ([see below](#windows)).
 
@@ -29,11 +33,11 @@ Built for **Nobara Linux** and any Fedora-based KDE Plasma 6 setup, and also ava
 | btop | Writes a btop theme and selects it. |
 | Starship | Sets a palette so the named colors in your prompt follow your theme. |
 | Vivaldi | Exports a theme for you to import. |
-| Widgets, panels & visualizers | Everything ThemeForge draws switches colors instantly. |
+| Widgets, panels & visualizers | Everything WetPaint draws switches colors instantly. |
 | Your own conky configs | Opt-in: swaps `color0–9` / `default_color` for palette colors. |
 | Wallpaper | Sets the image the palette came from. |
 
-Every file is backed up before ThemeForge first touches it. **Restore my original files** puts everything back, including your KDE colors, accent and icon theme.
+Every file is backed up before WetPaint first touches it. **Restore my original files** puts everything back, including your KDE colors, accent and icon theme.
 
 ### Desktop widgets (conky)
 
@@ -54,7 +58,7 @@ While a widget is running, edits show up on it live.
 
 ![Panels tab](docs/screenshots/panels.png)
 
-Panels are animated, clickable windows on your desktop, drawn by ThemeForge in your palette.
+Panels are animated, clickable windows on your desktop, drawn by WetPaint in your palette.
 
 | Panel | What it does |
 |---|---|
@@ -98,7 +102,7 @@ Audio comes from cava, so anything PipeWire or PulseAudio plays drives them. Eac
 - **Tray icon** gives quick access to profiles, themes and album-art mode. Middle-click it to switch to the next profile.
 
 ### Auto-updates
-ThemeForge checks this repo's releases on startup and verifies each download's SHA-256 checksum before replacing anything.
+WetPaint checks this repo's releases on startup and verifies each download's SHA-256 checksum before replacing anything.
 
 ## Install
 
@@ -112,11 +116,11 @@ Or from a clone:
 
 ```bash
 git clone https://github.com/LibexiL/ThemeForge.git
-cd ThemeForge
+cd WetPaint
 bash install.sh
 ```
 
-The installer pulls in `python3-pyside6 cava conky playerctl curl` with dnf. It then installs ThemeForge to `~/.local/share/themeforge` and adds it to your app menu. You can also launch it by running `themeforge`.
+The installer pulls in `python3-pyside6 cava conky playerctl curl` with dnf. It then installs WetPaint to `~/.local/share/themeforge` and adds it to your app menu. You can also launch it by running `themeforge`.
 
 **As a Fedora/Nobara package**, if the COPR repo is published:
 
@@ -129,9 +133,9 @@ Packaged installs are updated by `dnf` rather than the built-in updater.
 
 ## Windows
 
-Download **ThemeForge-Setup.exe** from the [latest release](https://github.com/LibexiL/ThemeForge/releases/latest) and run it. It installs just for you (no admin prompt) and adds ThemeForge to the Start menu. Prefer not to install? **ThemeForge-Windows.zip** is a portable copy: unzip it anywhere and run `ThemeForge.exe`.
+Download **ThemeForge-Setup.exe** from the [latest release](https://github.com/LibexiL/ThemeForge/releases/latest) and run it. It installs just for you (no admin prompt) and adds WetPaint to the Start menu. Prefer not to install? **ThemeForge-Windows.zip** is a portable copy: unzip it anywhere and run `ThemeForge.exe`.
 
-Neither needs Python. The installed version updates itself: when a new release is out, click **Update** and ThemeForge closes, installs it and opens again, bringing back any panels and visualizers that were running.
+Neither needs Python. The installed version updates itself: when a new release is out, click **Update** and WetPaint closes, installs it and opens again, bringing back any panels and visualizers that were running.
 
 > Windows may show a SmartScreen warning the first time, because the installer isn't code-signed. Click **More info → Run anyway**.
 
@@ -140,8 +144,8 @@ Neither needs Python. The installed version updates itself: when a new release i
 | Target | What happens |
 |---|---|
 | Windows colors | Sets the accent color, dark or light mode (follow the palette, or always dark or light), and optionally colors title bars, Start and the taskbar. |
-| Windows Terminal | Adds a ThemeForge color scheme and makes it the default for every profile. |
-| Panels & visualizers | Everything ThemeForge draws switches colors instantly. |
+| Windows Terminal | Adds a color scheme called ThemeForge and makes it the default for every profile. |
+| Panels & visualizers | Everything WetPaint draws switches colors instantly. |
 | Wallpaper | Sets the image the palette came from. |
 | Discord | Vencord, Vesktop, Equicord or BetterDiscord. |
 | Spotify | Spicetify color scheme. |
@@ -149,7 +153,7 @@ Neither needs Python. The installed version updates itself: when a new release i
 | Rainmeter | Writes color variables to `Skins\ThemeForge\@Resources\Colors.inc` that your skins can `@Include`. |
 | Vivaldi | Exports a theme for you to import. |
 
-**Restore my original files** puts back your accent color and light/dark mode as well as any file ThemeForge changed.
+**Restore my original files** puts back your accent color and light/dark mode as well as any file WetPaint changed.
 
 ### Window effects, Alt+Tab and the dock
 
@@ -175,7 +179,7 @@ Turn them all off from the Effects tab, or with **Restore my original files**.
 
 ```powershell
 git clone https://github.com/LibexiL/ThemeForge.git
-cd ThemeForge
+cd WetPaint
 py -m pip install -r requirements-windows.txt
 pyw themeforge.py
 ```
@@ -185,14 +189,14 @@ To build the installer yourself, install [Inno Setup 6](https://jrsoftware.org/i
 ## Command line
 
 ```
-themeforge                     open the app
+themeforge                     open the app (the command keeps its old name)
 themeforge --apply             re-apply your saved theme
 themeforge --profile Gaming    switch to a profile
 themeforge --next-profile      switch to the next profile (bind it to a shortcut)
 themeforge --list-profiles
 themeforge --update            update to the latest release
-themeforge --restore           put back every file ThemeForge changed
-themeforge --fix-windows       keep ThemeForge's desktop windows out of the taskbar
+themeforge --restore           put back every file WetPaint changed
+themeforge --fix-windows       keep WetPaint's desktop windows out of the taskbar
 themeforge --fx                run the window effects and Alt+Tab switcher (Windows; normally started for you)
 themeforge --start-widgets     start everything marked "start at login"
 themeforge --version
@@ -212,7 +216,7 @@ bash uninstall.sh --purge    # also deletes ~/.config/themeforge
 
 On Windows, start with `ThemeForge.exe --selftest report.json` and attach `report.json` to your issue. Logs for each panel and visualizer are in `%APPDATA%\ThemeForge\panels` and `%APPDATA%\ThemeForge\visualizers`.
 
-- **A widget, panel or visualizer shows up in the taskbar or sits on top of windows.** ThemeForge adds a KWin rule for its windows (titles starting with `themeforge-`) automatically. If they still misbehave, run `themeforge --fix-windows` and restart them, or look for "ThemeForge widgets, panels and visualizers" in System Settings → Window Management → Window Rules.
+- **A widget, panel or visualizer shows up in the taskbar or sits on top of windows.** WetPaint adds a KWin rule for its windows (titles starting with `themeforge-`) automatically. If they still misbehave, run `themeforge --fix-windows` and restart them, or look for "ThemeForge widgets, panels and visualizers" in System Settings → Window Management → Window Rules.
 - **Positioning is ignored.** Keep "Pin to exact position (runs through XWayland)" ticked. Native Wayland doesn't let apps choose where their windows go.
 - **Discord doesn't change.** Plain Discord can't load themes. Install [Vencord](https://vencord.dev) or [Vesktop](https://github.com/Vencord/Vesktop), apply once, then turn on "ThemeForge" in Settings → Themes.
 - **Spotify doesn't change.** Install [Spicetify](https://spicetify.app) first.
@@ -226,3 +230,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for sharing themes, running the tests, pu
 ## License
 
 [MIT](LICENSE)
+
+## More apps
+- [BexHub](https://github.com/LibexiL/ForgeHub): install and update the Windows apps
+- [RadarForge](https://github.com/LibexiL/RadarForge): weather radar for Windows and Linux
+- [RadarForge for Android](https://github.com/LibexiL/RadarForge-Android): weather radar on your phone
+- [SPC Helper](https://github.com/LibexiL/SPCForge): storm outlooks and watches
+- [TremorTracker](https://github.com/LibexiL/QuakeForge): earthquake alerts
+- [StarGazer](https://github.com/LibexiL/StarForge): what's worth seeing in the sky
+- [AndroHome](https://github.com/LibexiL/AndroForge): Android launcher

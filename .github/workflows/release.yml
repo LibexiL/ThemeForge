@@ -42,12 +42,12 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME#v}"
           awk -v v="$ver" '/^## /{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "ThemeForge $ver" > notes.md
+          [ -s notes.md ] || echo "WetPaint $ver" > notes.md
           cat notes.md
 
       - uses: softprops/action-gh-release@v2
         with:
-          name: ThemeForge ${{ github.ref_name }}
+          name: WetPaint ${{ github.ref_name }}
           body_path: notes.md
           files: |
             themeforge.py

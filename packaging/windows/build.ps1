@@ -6,7 +6,7 @@ $root = Resolve-Path "$PSScriptRoot\..\.."
 Set-Location $root
 
 $version = (Select-String -Path themeforge.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-Write-Host "Building ThemeForge $version"
+Write-Host "Building WetPaint $version"
 
 python -m pip install --upgrade -r requirements-windows.txt pyinstaller
 if ($LASTEXITCODE) { throw "pip failed" }

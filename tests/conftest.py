@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-# ThemeForge reads HOME at import time, so point it at a throwaway folder first
+# WetPaint reads HOME at import time, so point it at a throwaway folder first
 _HOME = Path(tempfile.mkdtemp(prefix="themeforge-test-home-"))
 os.environ["HOME"] = str(_HOME)
 os.environ["USERPROFILE"] = str(_HOME)                  # Path.home() on Windows

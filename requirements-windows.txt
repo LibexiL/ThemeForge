@@ -1,4 +1,4 @@
-# Running ThemeForge from source on Windows (the installer and the portable zip already include all of this):
+# Running WetPaint from source on Windows (the installer and the portable zip already include all of this):
 #   py -m pip install -r requirements-windows.txt
 #   pyw themeforge.py
 PySide6>=6.5

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds themes/index.json (what ThemeForge's "Browse community themes" downloads) from themes/*.json.
+"""Builds themes/index.json (what WetPaint's "Browse community themes" downloads) from themes/*.json.
 
     python3 tools/build_theme_index.py           rebuild the index
     python3 tools/build_theme_index.py --check   fail if a theme is invalid or the index is out of date (CI)
